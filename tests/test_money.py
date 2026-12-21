@@ -137,3 +137,11 @@ def test_editar_produto_grava_valor_quantizado(client, make_user, auth_header, m
     r = client.put(f"/bratz/products/{p.id}", json={"sale_value": 2.345}, headers=auth_header(owner))
     assert r.status_code == 200
     assert r.get_json()["data"]["sale_value"] == 2.35
+
+
+def test_valor_acima_do_limite_da_coluna_responde_400(client, make_user, auth_header):
+    owner = make_user(account_type="OWNER", privileges={"ALL": True})
+    h = auth_header(owner)
+    assert client.post("/bratz/products", json={"item": "Caro", "sale_value": 1e9}, headers=h).status_code == 400
+    body = {"item": "Caro", "sale_value": 10, "purchase_value": 1e9}
+    assert client.post("/bratz/products", json=body, headers=h).status_code == 400

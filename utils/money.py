@@ -9,6 +9,9 @@ from decimal import ROUND_HALF_UP, Decimal
 
 CENT = Decimal("0.01")
 
+# Maior valor que cabe em Numeric(10, 2).
+MAX_MONEY = 99_999_999.99
+
 
 def quantize(value: Decimal | float | int | str) -> Decimal:
     """Arredonda para centavos, meio para cima. Floats passam por `str` para não herdar o erro binário."""

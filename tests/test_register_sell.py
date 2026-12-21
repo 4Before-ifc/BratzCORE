@@ -317,3 +317,12 @@ def test_discount_pct_regras():
     assert discount_pct({"geral": 150.0}, "Bebidas") == Decimal("100")
     assert discount_pct({"geral": -5.0}, "Bebidas") == Decimal("0")
     assert discount_pct({"higiene": 0, "geral": 5.0}, "Higiene") == Decimal("0")
+
+
+def test_nome_longo_do_produto_nao_quebra_a_venda(cenario, make_product):
+    nome = "Produto " + "x" * 200
+    longo = make_product(nome, "1.00", geral_qty=5)
+    r = post(cenario, venda(cenario, payment_method="Pix", items=[{"product_id": longo.id, "quantity": 1}]))
+    assert r.status_code == 201
+    item = ItemSold.query.filter_by(sell_id=r.get_json()["data"]["sell_id"]).one()
+    assert item.product_name == nome[:150]

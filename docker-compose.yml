@@ -1,4 +1,15 @@
 services:
+  api:
+    build: .
+    env_file: .env
+    environment:
+      DATABASE_URL: postgresql+psycopg://bratz:bratz@db:5432/bratz
+    depends_on:
+      db:
+        condition: service_healthy
+    ports:
+      - "5000:5000"
+
   db:
     image: postgres:16
     environment:

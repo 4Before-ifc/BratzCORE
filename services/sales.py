@@ -21,12 +21,14 @@ from models.stock import Stock, stock_item
 from models.user import User
 from utils.error_handling import ConflictError, ForbiddenError, InvalidInputError, ResourceNotFoundError
 from utils.extensions import db
-from utils.money import quantize
+from utils.money import MAX_MONEY, quantize
 
 CASH_METHOD = "dinheiro"
 GENERAL_DISCOUNT_KEY = "geral"
 ZERO = Decimal("0")
 HUNDRED = Decimal("100")
+# Tamanho da coluna sold_items.product_name (products.item aceita até 255).
+PRODUCT_NAME_MAX = 150
 
 
 # --- Payloads (Pydantic) ---
@@ -48,7 +50,7 @@ class SellPayload(BaseModel):
 
     id: UUID4
     payment_method: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=50)]
-    received_value: StrictInt | StrictFloat | None = Field(default=None, ge=0, le=99_999_999.99)
+    received_value: StrictInt | StrictFloat | None = Field(default=None, ge=0, le=MAX_MONEY)
     client_id: StrictInt | None = None
     items: list[ItemPayload] = Field(min_length=1)
 
@@ -219,7 +221,7 @@ def register_sale(payload: SellPayload, user: User) -> SaleResult:
                 ItemSold(
                     sell_id=sell_id,
                     product_id=product.id,
-                    product_name=product.item,
+                    product_name=product.item[:PRODUCT_NAME_MAX],
                     quantity=quantity,
                     unit_value=unit_value,
                     total_value=line_total,

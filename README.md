@@ -2,92 +2,117 @@
 
 API desenvolvida para a disciplina de Desenvolvimento Web III; O coração do seu mercado está conosco. Use já o sistema Bratz e automatize seu serviço.
 
+## 📄 Documentação da API
+
+- [`docs/contrato-venda.md`](docs/contrato-venda.md): contrato do registro de venda (fonte de verdade dos valores calculados no servidor).
+- [`docs/openapi.yaml`](docs/openapi.yaml): especificação OpenAPI 3.1 do login e dos endpoints usados pelo BratzCAIXA.
+
 ## 🧱 Estrutura do projeto:
 ```bash
 BratzCORE/
-├── migrations/             # Contém os scripts de migração do banco de dados (Alembic)
-├── models/                 # Define os modelos de dados (tabelas) com SQLAlchemy
-│   ├── init.py
+├── .github/workflows/      # CI: lint, testes e build da imagem Docker
+├── docker/                 # Entrypoint da imagem e script de criação do banco de testes
+├── docs/                   # Contrato da venda e especificação OpenAPI
+├── migrations/             # Scripts de migração do banco de dados (Alembic)
+├── models/                 # Modelos de dados (tabelas) com SQLAlchemy
+│   ├── __init__.py
 │   ├── client.py
 │   ├── finances.py
 │   ├── product.py
 │   ├── stock.py
 │   ├── supplier.py
 │   └── user.py
-├── routes/                 # Define os endpoints da API (Blueprints)
-│   ├── init.py
+├── routes/                 # Endpoints da API (Blueprints)
+│   ├── __init__.py
 │   ├── accounts.py
 │   ├── auth.py
 │   ├── clients.py
-│   ├── finance.py
+│   ├── finances.py
 │   ├── products.py
 │   ├── stocks.py
 │   └── suppliers.py
-├── utils/                  # Módulos de utilidade (autenticação, respostas, etc.)
-│   ├── init.py
+├── services/               # Regras de negócio fora das rotas
+│   ├── __init__.py
+│   └── sales.py            # Registro de venda (contrato-venda.md)
+├── tests/                  # Suíte pytest (roda contra Postgres real)
+├── utils/                  # Utilidades (autenticação, respostas, erros, dinheiro etc.)
+│   ├── __init__.py
 │   ├── accounts.py
 │   ├── auth.py
+│   ├── db.py
 │   ├── error_handling.py
 │   ├── extensions.py
 │   ├── jwt_manager.py
+│   ├── money.py
 │   └── responses.py
-├── .env                    # Arquivo para variáveis de ambiente (NÃO VERSIONADO)
-├── .gitignore              # Arquivos e pastas a serem ignorados pelo Git
+├── .env.example            # Modelo do .env (o .env NÃO é versionado)
 ├── app.py                  # Ponto de entrada da aplicação (Application Factory)
-├── config.py               # Carrega as configurações da aplicação
-├── requirements.txt        # Lista de dependências Python do projeto
-└── seeder.py               # Script para popular o banco de dados com dados de teste
+├── config.py               # Configurações (Config e TestConfig)
+├── docker-compose.yml      # Postgres + API
+├── Dockerfile              # Imagem da API (gunicorn)
+├── pyproject.toml          # Configuração do ruff e do pytest
+├── requirements.txt        # Dependências da aplicação (versões fixadas)
+├── requirements-dev.txt    # Dependências de desenvolvimento (pytest, ruff...)
+└── seeder.py               # Popula o banco com dados de teste (idempotente)
 ```
 
-## 🛠️ Instalação
-1. Clone o repositório
+## ⚙️ Configuração
+A API **se recusa a subir** sem `SECRET_KEY`, `JWT_SECRET_KEY` e `DATABASE_URL`. Copie o modelo e preencha os segredos:
+```bash
+cp .env.example .env
+python -c "import secrets; print(secrets.token_hex(32))"  # gere um valor para cada chave
+```
+O modo de depuração fica desligado; para ligá-lo no servidor de desenvolvimento, use `FLASK_DEBUG=1`.
 
+## 🐳 Rodando com Docker
+Requer Docker com o plugin `compose`.
+```bash
+cp .env.example .env            # preencha SECRET_KEY e JWT_SECRET_KEY
+docker compose up -d --build    # sobe o Postgres e a API (as migrações rodam ao subir)
+docker compose run --rm api python seeder.py   # opcional: dados de teste
+```
+A API fica em `http://localhost:5000/bratz`. No compose, o `DATABASE_URL` do `.env` é substituído pelo endereço do serviço `db`.
+Se a porta 5432 do seu computador já estiver em uso, defina `POSTGRES_PORT` (ex.: `POSTGRES_PORT=55432`) no `.env`.
+
+Usuários criados pelo seeder: `owner@market.com` / `StrongPass123!` e `caixa01@market.com` / `CaixaPass123!`.
+
+## 🛠️ Rodando sem Docker
+1. Clone o repositório
 ```bash
 git clone https://github.com/4Before-ifc/BratzCORE.git
 cd BratzCORE
-
 ```
 
-2. Crie e ative o venv
+2. Crie e ative o venv (Python 3.12)
 ```bash
 python -m venv .venv
-.venv\Scripts\activate  # Windows
+.venv\Scripts\activate     # Windows
 source .venv/bin/activate  # Linux/macOS
 ```
 
-3. Faça a instalação de dependências
+3. Instale as dependências
 ```bash
 pip install -r requirements.txt
 ```
 
-Caso enfrente problemas, instale o `psycopg[binary]` desta forma:
-```bash
-pip install "psycopg[binary]"
-```
+4. Tenha um PostgreSQL 16 rodando (local, NeonDB ou só o banco do compose com `docker compose up -d db`) e aponte o `DATABASE_URL` do `.env` para ele.
 
-## ⚙️ Configuração
-É importante que você tenha em mente que a produção está sendo desenvolvida usando um banco de dados serverless da NeonDB. Aqui está a forma de configurar o sistema para que você possa conectar sua database:
-- Crie um arquivo `.env` contendo chaves secretas e sua string de conexão do banco de dados (NeonDB ou PostgreSQL local).
-```env
-SECRET_KEY="sua-chave-secreta-aqui"
-JWT_SECRET_KEY="sua-outra-chave-secreta-aqui"
-DATABASE_URL="postgresql+psycopg://user:password@host:port/dbname"
-```
-- Realize a migração de update do sistema do banco de dados usando o comando migrate
+5. Aplique as migrações, popule (opcional) e inicie:
 ```bash
-flask db upgrade
-```
-- O seu sistema então possui as tabelas constituintes da aplicação. Agora, simplesmente popule o banco de dados para teste (opcional).
-```bash
+flask --app app:create_app db upgrade
 python seeder.py
-```
-
-## 🎮 Executando o projeto
-Apenas inicie o projeto inicial 
-
-```bash
 python app.py
 ```
+
+## 🧪 Testes
+Os testes rodam contra um Postgres de verdade (banco `bratz_test`, criado automaticamente pelo compose), com as migrações aplicadas.
+```bash
+pip install -r requirements-dev.txt
+docker compose up -d db
+pytest -v
+ruff check . && ruff format --check .
+```
+Para usar outro banco, defina `TEST_DATABASE_URL` (padrão: `postgresql+psycopg://bratz:bratz@localhost:5432/bratz_test`).
 
 ## 🗺️ Mapa de requisições
 
@@ -143,7 +168,7 @@ Todas as rotas são prefixadas com `/bratz`.
 - `PATCH  - /bratz/stocks/<id>/products/<product_id>/quantity`: Define a quantidade exata de um produto em um estoque.
 
 ### Finanças (`/finances`)
-- `POST   - /bratz/finances/register-sell`: Registra uma nova venda.
+- `POST   - /bratz/finances/register-sell`: Registra uma nova venda (valores calculados no servidor; veja o [contrato](docs/contrato-venda.md)).
 - `GET    - /bratz/finances/sells`: Lista o histórico de todas as vendas (admin).
 - `GET    - /bratz/finances/specific/<cashier_id>/sells`: Lista o histórico de vendas de um caixa.
 - `GET    - /bratz/finances/summary/daily`: Retorna um resumo financeiro consolidado para um dia.
@@ -157,3 +182,6 @@ Todas as rotas são prefixadas com `/bratz`.
 - `POST   - /bratz/finances/entries`: *(A Fazer)* Registra uma nova despesa ou outra receita.
 
 ---
+
+## 📜 Licença
+[MIT](LICENSE) © 2025 4Before

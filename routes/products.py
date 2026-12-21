@@ -17,7 +17,7 @@ import utils.auth as auth_utils
 from models.product import Product, db
 from models.stock import stock_item
 from utils.db import commit_or_conflict
-from utils.money import quantize, to_json
+from utils.money import MAX_MONEY, quantize, to_json
 from utils.responses import error_response, success_response
 
 products_bp = Blueprint("products", __name__)
@@ -32,8 +32,8 @@ class ProductCreatePayload(BaseModel):
 
     item: str = Field(min_length=1)
     brand: Optional[str] = None
-    purchase_value: Optional[float] = None
-    sale_value: float = Field(gt=0)
+    purchase_value: Optional[float] = Field(None, le=MAX_MONEY)
+    sale_value: float = Field(gt=0, le=MAX_MONEY)
     expiration_date: Optional[str] = None
     category: Optional[str] = None
 
@@ -65,8 +65,8 @@ class ProductUpdatePayload(BaseModel):
 
     item: Optional[str] = Field(None, min_length=1)
     brand: Optional[str] = None
-    purchase_value: Optional[float] = None
-    sale_value: Optional[float] = Field(None, gt=0)
+    purchase_value: Optional[float] = Field(None, le=MAX_MONEY)
+    sale_value: Optional[float] = Field(None, gt=0, le=MAX_MONEY)
     expiration_date: Optional[str] = None
     category: Optional[str] = None
 
