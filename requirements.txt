@@ -1,8 +1,9 @@
-Flask 
-Flask-SQLAlchemy 
-Flask-Migrate 
-Flask-Bcrypt 
+Flask
+Flask-SQLAlchemy
+Flask-Migrate
+Flask-Bcrypt
+Flask-Cors
 PyJWT
 psycopg[binary]
-pydantic
+pydantic[email]
 python-dotenv

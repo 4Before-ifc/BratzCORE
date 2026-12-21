@@ -18,9 +18,6 @@ instance/
 *.sqlite3
 *.db
 
-# Migrations (se quiser gerar do zero em prod)
-migrations/
-
 # Arquivos específicos
 .env
 .DS_Store

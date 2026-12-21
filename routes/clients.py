@@ -38,7 +38,15 @@ class ClientCreatePayload(BaseModel):
     def format_cpf(cls, v: str) -> str:
         """Remove formatação do CPF, mantendo apenas os dígitos."""
         return v.replace('.', '').replace('-', '')
-    
+
+    @field_validator('discounts')
+    @classmethod
+    def normalize_discount_keys(cls, v: Optional[Dict[str, float]]) -> Optional[Dict[str, float]]:
+        """Padroniza as categorias em minúsculas, como faz a rota de descontos e como o caixa as procura."""
+        if v:
+            return {key.strip().lower(): value for key, value in v.items()}
+        return v
+
     @field_validator('name', 'nickname')
     @classmethod
     def strip_strings(cls, v: Optional[str]) -> Optional[str]:

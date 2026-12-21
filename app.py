@@ -15,6 +15,7 @@ A função `create_app` é responsável por:
 """
 
 from flask import Flask
+from flask_cors import CORS
 from config import Config
 from utils.extensions import db, migrate
 from utils.error_handling import register_error_handlers
@@ -55,6 +56,12 @@ def create_app() -> Flask:
     # Inicializa as extensões, vinculando-as à instância da aplicação
     db.init_app(app)
     migrate.init_app(app, db)
+
+    # Libera o acesso de outras origens (CORS) para que o BratzCAIXA rodando no
+    # navegador (Flutter Web) consiga chamar a API. A autenticação é feita por
+    # token no cabeçalho Authorization, sem cookies, então liberar qualquer
+    # origem não expõe sessões. Apps desktop/mobile não são afetados pelo CORS.
+    CORS(app, resources={r"/bratz/*": {"origins": "*"}})
 
     # Registra todos os blueprints definidos na lista ALL_BLUEPRINTS
     # O url_prefix garante que todas as rotas destes módulos comecem com /bratz

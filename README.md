@@ -43,7 +43,7 @@ BratzCORE/
 1. Clone o repositório
 
 ```bash
-https://github.com/4Before/BratzCORE.git
+git clone https://github.com/4Before-ifc/BratzCORE.git
 cd BratzCORE
 
 ```

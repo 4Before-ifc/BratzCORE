@@ -47,8 +47,8 @@ INITIAL_PRODUCTS = [
 ]
 
 INITIAL_CLIENTS = [
-    {"filters": {"cpf": "12345678900"}, "defaults": {"name": "Daniel Prâmio", "phone": "49999998888", "discounts": {"Acessórios": 10.0}}},
-    {"filters": {"cpf": "22345678900"}, "defaults": {"name": "Cecilio Balbinott", "phone": "47999998888", "discounts": {"Higiene": 15.0, "geral": 5.0}}}
+    {"filters": {"cpf": "12345678900"}, "defaults": {"name": "Daniel Prâmio", "phone": "49999998888", "discounts": {"acessórios": 10.0}}},
+    {"filters": {"cpf": "22345678900"}, "defaults": {"name": "Cecilio Balbinott", "phone": "47999998888", "discounts": {"higiene": 15.0, "geral": 5.0}}}
 ]
 
 # --- Funções Auxiliares ---
