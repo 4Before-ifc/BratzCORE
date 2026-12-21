@@ -14,8 +14,10 @@ banco de dados através dos comandos do Flask-Migrate:
 2. python seeder.py
 """
 
+import sys
 import uuid
 from contextlib import contextmanager
+from decimal import Decimal
 
 from app import create_app, db
 from models.client import Client
@@ -25,6 +27,7 @@ from models.stock import Stock, stock_item
 from models.supplier import Supplier
 from models.user import User
 from utils.accounts import ACCOUNT_CAIXA, DEFAULT_PRIVILEGES
+from utils.money import quantize
 
 # --- Dados Iniciais Centralizados ---
 
@@ -75,28 +78,28 @@ INITIAL_SUPPLIERS = [
 INITIAL_PRODUCTS = [
     {
         "filters": {"item": "Shampoo", "brand": "Bratz"},
-        "defaults": {"purchase_value": 5.50, "sale_value": 12.99, "category": "Higiene"},
+        "defaults": {"purchase_value": Decimal("5.50"), "sale_value": Decimal("12.99"), "category": "Higiene"},
         "stock_quantity": 100,
     },
     {
         "filters": {"item": "Condicionador", "brand": "Bratz"},
-        "defaults": {"purchase_value": 6.00, "sale_value": 13.99, "category": "Higiene"},
+        "defaults": {"purchase_value": Decimal("6.00"), "sale_value": Decimal("13.99"), "category": "Higiene"},
         "stock_quantity": 80,
     },
     {
         "filters": {"item": "Chaveiro", "brand": "Schenatto Horses Co."},
-        "defaults": {"purchase_value": 3.00, "sale_value": 41.99, "category": "Acessórios"},
+        "defaults": {"purchase_value": Decimal("3.00"), "sale_value": Decimal("41.99"), "category": "Acessórios"},
         "stock_quantity": 12,
     },
     {
         "filters": {"item": "Coca-Cola 2L", "brand": "Coca-Cola"},
-        "defaults": {"purchase_value": 6.50, "sale_value": 9.99, "category": "Bebidas"},
+        "defaults": {"purchase_value": Decimal("6.50"), "sale_value": Decimal("9.99"), "category": "Bebidas"},
         "stock_quantity": 150,
         "supplier_name": "Distribuidora Bratz",
     },
     {
         "filters": {"item": "Boné Trucker", "brand": "Schenatto Horses Co."},
-        "defaults": {"purchase_value": 25.00, "sale_value": 89.90, "category": "Acessórios"},
+        "defaults": {"purchase_value": Decimal("25.00"), "sale_value": Decimal("89.90"), "category": "Acessórios"},
         "stock_quantity": 20,
         "supplier_name": "Schenatto Horses Co.",
     },
@@ -243,24 +246,26 @@ def seed_sales(session, cashier_user, products_map: dict):
     print("    -> Criando uma venda de exemplo...")
     geral_stock = session.query(Stock).filter_by(name="Geral").one()
 
+    unit_value = quantize(shampoo.sale_value)
+    received_value = Decimal("15.00")
     new_sell = Sell(
         id=str(uuid.uuid4()),
-        id_caixa=cashier_user.profile.get("register_number"),
+        id_caixa=str(cashier_user.profile.get("register_number")),
         operator=cashier_user.profile.get("operator_name"),
-        total_value=shampoo.sale_value,
-        payment_method="dinheiro",
-        received_value=15.00,
-        change=15.00 - shampoo.sale_value,
+        total_value=unit_value,
+        payment_method="Dinheiro",
+        received_value=received_value,
+        change=received_value - unit_value,
     )
     session.add(new_sell)
 
     item_vendido = ItemSold(
         sell_id=new_sell.id,
         product_id=shampoo.id,
-        product_name=f"{shampoo.item} {shampoo.brand}",
+        product_name=shampoo.item,
         quantity=1,
-        unit_value=shampoo.sale_value,
-        total_value=shampoo.sale_value,
+        unit_value=unit_value,
+        total_value=unit_value,
     )
     session.add(item_vendido)
 
@@ -288,6 +293,7 @@ def main_seeder():
             print("\n--- SEEDING CONCLUÍDO COM SUCESSO! ---")
         except Exception as e:
             print(f"\n--- OCORREU UM ERRO DURANTE O SEEDING: {e} ---")
+            sys.exit(1)
 
 
 if __name__ == "__main__":

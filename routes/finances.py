@@ -7,53 +7,34 @@ para o BratzADM.
 """
 
 from datetime import date, datetime, timedelta
-from typing import List
+from decimal import Decimal
 
 from flask import Blueprint, g, request
-from pydantic import BaseModel, Field, ValidationError
+from pydantic import ValidationError
 from sqlalchemy import extract, func
 
 import utils.auth as auth_utils
 from models.finances import ItemSold, Sell
 from models.product import Product
-from models.stock import Stock, stock_item
-from utils.error_handling import ConflictError
+from services.sales import SellPayload, register_sale
+from utils.error_handling import InvalidInputError
 from utils.extensions import db
+from utils.money import to_json
 from utils.responses import error_response, success_response
 
 finances_bp = Blueprint("finances", __name__)
 
 
-# --- Modelos de Validação (Pydantic) ---
-
-
-class ItemPayload(BaseModel):
-    """Valida os dados de um item dentro de uma venda."""
-
-    product_id: int
-    product_name: str
-    quantity: int = Field(gt=0)
-    unit_value: float = Field(ge=0)
-    # O nome do campo agora é 'total_value' para ser consistente com o modelo do BD
-    total_value: float = Field(ge=0)
-
-
-class SellPayload(BaseModel):
-    """Valida o payload completo para o registro de uma nova venda."""
-
-    # O nome do campo agora é 'id' para ser consistente com o modelo do BD
-    id: str
-    id_caixa: str
-    operator: str
-    total_value: float
-    payment_method: str
-    items: List[ItemPayload] = Field(min_length=1)
-    received_value: float | None = None
-    change: float | None = None
-    client_id: int | None = None
-
-
 # --- Funções Auxiliares ---
+
+
+def _describe_validation_errors(error: ValidationError) -> str:
+    """Resume os erros do Pydantic em uma linha legível (campo: problema), sem repetir a entrada."""
+    parts = []
+    for err in error.errors():
+        location = ".".join(str(part) for part in err["loc"]) or "corpo"
+        parts.append(f"{location}: {err['msg']}")
+    return "; ".join(parts)
 
 
 def _parse_date_or_default(date_str: str | None, default_date: date) -> date:
@@ -75,54 +56,31 @@ def _parse_date_or_default(date_str: str | None, default_date: date) -> date:
 @auth_utils.token_required
 @auth_utils.privilege_required("DOWN_STORAGE")  # Apenas caixas podem registrar vendas
 def register_sell():
-    """Registra uma nova venda, debitando os itens do estoque 'Geral'."""
-    data = request.get_json(silent=True) or {}
+    """
+    Registra uma venda conforme `docs/contrato-venda.md`: os valores são calculados
+    no servidor e o estoque 'Geral' é debitado na mesma transação.
+
+    Responde 201 para venda nova e 200 para reenvio do mesmo `id` pelo mesmo caixa.
+    """
+    data = request.get_json(silent=True)
     try:
-        # A validação do Pydantic agora espera 'id' e 'total_value'
-        payload = SellPayload(**data)
+        payload = SellPayload.model_validate(data if data is not None else {})
     except ValidationError as e:
-        return error_response(f"Validation Error: {e.errors()}", 400)
+        raise InvalidInputError(f"Dados da venda inválidos: {_describe_validation_errors(e)}") from None
 
-    try:
-        # Garante que a operação ocorra dentro de uma transação atômica
-        with db.session.begin_nested():
-            geral_stock = db.session.query(Stock).filter_by(name="Geral").with_for_update().one_or_none()
-            if not geral_stock:
-                raise ConflictError("Estoque 'Geral' não foi encontrado. A operação de venda está bloqueada.")
-
-            # O construtor de Sell espera 'id', não 'sell_id'
-            new_sell = Sell(**payload.model_dump(exclude={"items"}))
-            new_sell.sell_time = datetime.utcnow()
-            db.session.add(new_sell)
-
-            for item_data in payload.items:
-                update_stmt = (
-                    db.update(stock_item)
-                    .where(
-                        stock_item.c.stock_id == geral_stock.id,
-                        stock_item.c.product_id == item_data.product_id,
-                        stock_item.c.quantity >= item_data.quantity,
-                    )
-                    .values(quantity=stock_item.c.quantity - item_data.quantity)
-                )
-
-                result = db.session.execute(update_stmt)
-
-                if result.rowcount == 0:
-                    product = db.session.get(Product, item_data.product_id)
-                    raise ConflictError(
-                        f"Estoque insuficiente para o produto '{product.item if product else 'ID desconhecido'}'."
-                    )
-
-                # O construtor de ItemSold espera 'total_value', não 'total_value_item'
-                new_sold_item = ItemSold(**item_data.model_dump(), sell_id=new_sell.id)
-                db.session.add(new_sold_item)
-
-        db.session.commit()
-        return success_response("Venda registrada com sucesso!", {"sell_id": new_sell.id}, 201)
-    except Exception:
-        db.session.rollback()
-        raise
+    result = register_sale(payload, g.current_user)
+    return success_response(
+        "Venda registrada com sucesso!",
+        {
+            "sell_id": result.sell_id,
+            "subtotal_value": to_json(result.subtotal),
+            "discount_value": to_json(result.discount),
+            "total_value": to_json(result.total),
+            "received_value": to_json(result.received),
+            "change": to_json(result.change),
+        },
+        201 if result.created else 200,
+    )
 
 
 @finances_bp.route("/finances/sells", methods=["GET"])
@@ -178,15 +136,15 @@ def get_daily_summary():
         .one()
     )
 
-    total_revenue = float(summary.total_revenue or 0)
+    total_revenue = summary.total_revenue or Decimal("0")
     total_sales_count = summary.total_sales_count or 0
 
     response_data = {
         "date": target_date.isoformat(),
-        "total_revenue": total_revenue,
+        "total_revenue": to_json(total_revenue),
         "total_sales_count": total_sales_count,
         "total_items_sold": int(summary.total_items_sold or 0),
-        "average_ticket": total_revenue / total_sales_count if total_sales_count > 0 else 0,
+        "average_ticket": to_json(total_revenue / total_sales_count) if total_sales_count > 0 else 0.0,
     }
     return success_response(f"Resumo para a data {target_date.strftime('%d/%m/%Y')}.", response_data)
 
@@ -211,15 +169,15 @@ def get_monthly_summary():
         .one()
     )
 
-    total_revenue = float(summary.total_revenue or 0)
+    total_revenue = summary.total_revenue or Decimal("0")
     total_sales_count = summary.total_sales_count or 0
 
     response_data = {
         "month": f"{str(month).zfill(2)}/{year}",
-        "total_revenue": total_revenue,
+        "total_revenue": to_json(total_revenue),
         "total_sales_count": total_sales_count,
         "total_items_sold": int(summary.total_items_sold or 0),
-        "average_ticket": total_revenue / total_sales_count if total_sales_count > 0 else 0,
+        "average_ticket": to_json(total_revenue / total_sales_count) if total_sales_count > 0 else 0.0,
     }
     return success_response(f"Resumo para o mês {month}/{year}.", response_data)
 
@@ -242,7 +200,7 @@ def get_sales_flow_report():
         .all()
     )
 
-    sales_flow = [{"date": r.sale_date.isoformat(), "revenue": float(r.daily_revenue)} for r in results]
+    sales_flow = [{"date": r.sale_date.isoformat(), "revenue": to_json(r.daily_revenue)} for r in results]
 
     response_data = {"start_date": start_date.isoformat(), "end_date": end_date.isoformat(), "sales_flow": sales_flow}
     return success_response("Fluxo de vendas recuperado.", response_data)
@@ -269,7 +227,7 @@ def get_payment_methods_report():
     )
 
     payment_summary = [
-        {"method": r.payment_method, "total_revenue": float(r.total_revenue), "sales_count": r.sales_count}
+        {"method": r.payment_method, "total_revenue": to_json(r.total_revenue), "sales_count": r.sales_count}
         for r in results
     ]
 
@@ -301,16 +259,16 @@ def get_profit_margin_report():
         .one()
     )
 
-    total_revenue = float(report.total_revenue or 0)
-    total_cost = float(report.total_cost_of_goods or 0)
+    total_revenue = report.total_revenue or Decimal("0")
+    total_cost = report.total_cost_of_goods or Decimal("0")
     gross_profit = total_revenue - total_cost
 
     response_data = {
         "start_date": start_date.isoformat(),
         "end_date": end_date.isoformat(),
-        "total_revenue": total_revenue,
-        "total_cost_of_goods": total_cost,
-        "gross_profit": gross_profit,
-        "profit_margin_percent": (gross_profit / total_revenue * 100) if total_revenue > 0 else 0,
+        "total_revenue": to_json(total_revenue),
+        "total_cost_of_goods": to_json(total_cost),
+        "gross_profit": to_json(gross_profit),
+        "profit_margin_percent": float(gross_profit / total_revenue * 100) if total_revenue > 0 else 0.0,
     }
     return success_response("Relatório de margem de lucro gerado.", response_data)

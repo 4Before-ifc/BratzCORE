@@ -17,6 +17,7 @@ import utils.auth as auth_utils
 from models.product import Product, db
 from models.stock import stock_item
 from utils.db import commit_or_conflict
+from utils.money import quantize, to_json
 from utils.responses import error_response, success_response
 
 products_bp = Blueprint("products", __name__)
@@ -100,8 +101,8 @@ def create_product():
     new_product = Product(
         item=payload.item,
         brand=payload.brand,
-        purchase_value=payload.purchase_value,
-        sale_value=payload.sale_value,
+        purchase_value=quantize(payload.purchase_value) if payload.purchase_value is not None else None,
+        sale_value=quantize(payload.sale_value),
         expiration_date=payload.expiration_date,
         category=payload.category,
     )
@@ -199,6 +200,9 @@ def update_product(product_id):
 
     # Itera sobre os campos que foram enviados e atualiza o objeto
     update_data = payload.model_dump(exclude_unset=True)
+    for key in ("purchase_value", "sale_value"):
+        if update_data.get(key) is not None:
+            update_data[key] = quantize(update_data[key])
     for key, value in update_data.items():
         setattr(product, key, value)
 
@@ -267,7 +271,7 @@ def get_low_stock_report():
             "item": p.item,
             "brand": p.brand,
             "quantity_in_stock": total_stock or 0,
-            "sale_value": p.sale_value,
+            "sale_value": to_json(p.sale_value),
         }
         for p, total_stock in products_pagination.items
     ]

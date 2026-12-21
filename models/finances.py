@@ -8,6 +8,7 @@ financeiras, primariamente as vendas e os itens contidos nelas.
 from datetime import datetime
 
 from utils.extensions import db
+from utils.money import to_json
 
 
 class Sell(db.Model):
@@ -27,12 +28,16 @@ class Sell(db.Model):
     sell_time = db.Column(
         db.DateTime, nullable=False, default=datetime.utcnow, comment="Data e hora UTC em que a venda foi registrada."
     )
-    total_value = db.Column(db.Float, nullable=False, comment="Valor total final da venda, com descontos aplicados.")
+    total_value = db.Column(
+        db.Numeric(10, 2), nullable=False, comment="Valor total final da venda, com descontos aplicados."
+    )
     payment_method = db.Column(
         db.String(50), nullable=False, comment="Método de pagamento utilizado (ex: 'dinheiro', 'pix')."
     )
-    received_value = db.Column(db.Float, comment="Valor recebido do cliente (relevante para pagamentos em dinheiro).")
-    change = db.Column(db.Float, comment="Valor do troco devolvido ao cliente.")
+    received_value = db.Column(
+        db.Numeric(10, 2), comment="Valor recebido do cliente (relevante para pagamentos em dinheiro)."
+    )
+    change = db.Column(db.Numeric(10, 2), comment="Valor do troco devolvido ao cliente.")
 
     # --- Chave Estrangeira ---
     # Se a venda for para um cliente não identificado, este campo será nulo.
@@ -60,10 +65,10 @@ class Sell(db.Model):
             "id_caixa": self.id_caixa,
             "operator": self.operator,
             "sell_time": self.sell_time.isoformat() + "Z",  # Padrão ISO 8601 UTC
-            "total_value": self.total_value,
+            "total_value": to_json(self.total_value),
             "payment_method": self.payment_method,
-            "received_value": self.received_value,
-            "change": self.change,
+            "received_value": to_json(self.received_value),
+            "change": to_json(self.change),
             "client_id": self.client_id,
             "items_sold": [item.to_dict() for item in self.items_sold],
         }
@@ -91,8 +96,10 @@ class ItemSold(db.Model):
         db.String(150), nullable=False, comment="Nome do produto no momento da venda (para histórico)."
     )
     quantity = db.Column(db.Integer, nullable=False, comment="Quantidade de unidades vendidas deste item.")
-    unit_value = db.Column(db.Float, nullable=False, comment="Valor unitário do produto no momento da venda.")
-    total_value = db.Column(db.Float, nullable=False, comment="Valor total para esta linha (unit_value * quantity).")
+    unit_value = db.Column(db.Numeric(10, 2), nullable=False, comment="Valor unitário do produto no momento da venda.")
+    total_value = db.Column(
+        db.Numeric(10, 2), nullable=False, comment="Valor total para esta linha (unit_value * quantity)."
+    )
 
     # --- Chave Estrangeira ---
     sell_id = db.Column(
@@ -105,6 +112,6 @@ class ItemSold(db.Model):
             "product_id": self.product_id,
             "product_name": self.product_name,
             "quantity": self.quantity,
-            "unit_value": self.unit_value,
-            "total_value": self.total_value,
+            "unit_value": to_json(self.unit_value),
+            "total_value": to_json(self.total_value),
         }
