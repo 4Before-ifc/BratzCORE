@@ -1,0 +1,816 @@
+openapi: 3.1.0
+info:
+  title: BratzCORE API
+  version: 1.1.0
+  summary: API do sistema de mercado Bratz (endpoints usados pelo BratzCAIXA).
+  description: |
+    Cobre o login e os endpoints que o BratzCAIXA usa. Todas as respostas seguem
+    o formato `{"status", "message", "data"}` (sucesso) ou `{"status", "message"}` (erro).
+
+    Valores em dinheiro são **números** no JSON (no máximo duas casas decimais), nunca strings.
+    O registro de venda segue `docs/contrato-venda.md`, que é a fonte de verdade.
+  license:
+    name: MIT
+    identifier: MIT
+servers:
+  - url: http://localhost:5000/bratz
+    description: Desenvolvimento local (docker compose)
+security:
+  - bearerAuth: []
+tags:
+  - name: auth
+  - name: clients
+  - name: products
+  - name: stocks
+  - name: finances
+
+paths:
+  /auth/login:
+    post:
+      tags: [auth]
+      summary: Autentica e devolve um token JWT
+      operationId: login
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, password]
+              properties:
+                email:
+                  type: string
+                  format: email
+                password:
+                  type: string
+      responses:
+        "200":
+          description: Login bem-sucedido.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/SuccessEnvelope"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "#/components/schemas/Session"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          description: Credenciais inválidas.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+
+  /clients:
+    get:
+      tags: [clients]
+      summary: Lista clientes, com busca opcional
+      operationId: listClients
+      parameters:
+        - name: q
+          in: query
+          required: false
+          description: Termo buscado em nome, CPF e apelido (sem diferenciar maiúsculas).
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Clientes encontrados.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/SuccessEnvelope"
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        required: [clients]
+                        properties:
+                          clients:
+                            type: array
+                            items:
+                              $ref: "#/components/schemas/Client"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+    post:
+      tags: [clients]
+      summary: Cria um cliente
+      description: Requer o privilégio `CLIENT_CREATOR` (ou `ALL`).
+      operationId: createClient
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ClientCreate"
+      responses:
+        "201":
+          description: Cliente criado.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/SuccessEnvelope"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "#/components/schemas/Client"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          description: CPF já cadastrado.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+
+  /clients/{id}:
+    parameters:
+      - $ref: "#/components/parameters/IdPath"
+    delete:
+      tags: [clients]
+      summary: Remove um cliente
+      description: |
+        Requer o privilégio `CLIENT_CREATOR` (ou `ALL`). Cliente com vendas registradas
+        não pode ser excluído (**409**).
+      operationId: deleteClient
+      responses:
+        "200":
+          $ref: "#/components/responses/MessageOnly"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          description: O cliente tem vendas registradas e não pode ser excluído.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+
+  /products:
+    get:
+      tags: [products]
+      summary: Lista produtos com estoque total, paginado
+      operationId: listProducts
+      parameters:
+        - name: item
+          in: query
+          required: false
+          description: Filtra pelo nome do produto (contém, sem diferenciar maiúsculas).
+          schema:
+            type: string
+        - name: page
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            default: 1
+        - name: per_page
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            default: 20
+      responses:
+        "200":
+          description: Página de produtos.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/SuccessEnvelope"
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        required: [products, total, pages, current_page]
+                        properties:
+                          products:
+                            type: array
+                            items:
+                              $ref: "#/components/schemas/ProductWithStock"
+                          total:
+                            type: integer
+                          pages:
+                            type: integer
+                          current_page:
+                            type: integer
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+    post:
+      tags: [products]
+      summary: Cria um produto
+      description: Requer o privilégio `STOCK_MODIFIER` (ou `ALL`). Os valores são gravados com duas casas.
+      operationId: createProduct
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ProductCreate"
+      responses:
+        "201":
+          description: Produto criado.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/SuccessEnvelope"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "#/components/schemas/Product"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
+  /products/{id}:
+    parameters:
+      - $ref: "#/components/parameters/IdPath"
+    get:
+      tags: [products]
+      summary: Detalha um produto com estoque total
+      operationId: getProduct
+      responses:
+        "200":
+          description: Produto encontrado.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/SuccessEnvelope"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "#/components/schemas/ProductWithStock"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+    delete:
+      tags: [products]
+      summary: Remove um produto (e suas linhas nos estoques)
+      description: Requer o privilégio `STOCK_MODIFIER` (ou `ALL`).
+      operationId: deleteProduct
+      responses:
+        "200":
+          $ref: "#/components/responses/MessageOnly"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          description: O produto tem vendas registradas e não pode ser removido.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+
+  /stocks:
+    get:
+      tags: [stocks]
+      summary: Lista os locais de estoque
+      operationId: listStocks
+      responses:
+        "200":
+          description: Locais de estoque, em ordem alfabética.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/SuccessEnvelope"
+                  - type: object
+                    properties:
+                      data:
+                        type: array
+                        items:
+                          $ref: "#/components/schemas/Stock"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+
+  /stocks/{id}/products/{product_id}:
+    parameters:
+      - $ref: "#/components/parameters/IdPath"
+      - name: product_id
+        in: path
+        required: true
+        schema:
+          type: integer
+    post:
+      tags: [stocks]
+      summary: Adiciona quantidade de um produto a um estoque
+      description: |
+        Cria a linha do produto no estoque ou soma à quantidade existente.
+        Requer o privilégio `STOCK_MODIFIER` (ou `ALL`).
+      operationId: addProductToStock
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [quantity]
+              properties:
+                quantity:
+                  type: integer
+                  minimum: 1
+      responses:
+        "200":
+          $ref: "#/components/responses/MessageOnly"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /finances/register-sell:
+    post:
+      tags: [finances]
+      summary: Registra uma venda (valores calculados no servidor)
+      description: |
+        Segue `docs/contrato-venda.md`. O caixa informa o que foi vendido e como foi pago;
+        preço, desconto, total, troco, operador e caixa são decididos pela API. O estoque
+        `Geral` é debitado na mesma transação.
+
+        Requer o privilégio `DOWN_STORAGE` (ou `ALL`) e um perfil de caixa com
+        `register_number` e `operator_name`.
+
+        Reenviar o mesmo `id` pelo mesmo caixa responde **200** com os dados da venda
+        original, sem registrar de novo nem debitar estoque.
+      operationId: registerSell
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SellRequest"
+            example:
+              id: 7f1c2d3e-0000-4000-8000-000000000000
+              payment_method: Dinheiro
+              received_value: 50.0
+              client_id: 3
+              items:
+                - product_id: 1
+                  quantity: 2
+                - product_id: 7
+                  quantity: 1
+      responses:
+        "201":
+          description: Venda registrada.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SellResponse"
+              example:
+                status: success
+                message: Venda registrada com sucesso!
+                data:
+                  sell_id: 7f1c2d3e-0000-4000-8000-000000000000
+                  subtotal_value: 42.0
+                  discount_value: 2.1
+                  total_value: 39.9
+                  received_value: 50.0
+                  change: 10.1
+        "200":
+          description: Reenvio do mesmo `id` pelo mesmo caixa; dados da venda já gravada.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SellResponse"
+        "400":
+          description: Corpo inválido, campo desconhecido, item repetido, dinheiro sem `received_value` ou com valor menor que o total.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: Sem o privilégio necessário, ou perfil de caixa incompleto.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: "`product_id` ou `client_id` inexistente."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "409":
+          description: Estoque insuficiente (a mensagem cita o produto) ou `id` de venda já usado por outro caixa.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /finances/specific/{cashier_id}/sells:
+    parameters:
+      - name: cashier_id
+        in: path
+        required: true
+        description: "`register_number` do caixa (ex.: `CX001`)."
+        schema:
+          type: string
+    get:
+      tags: [finances]
+      summary: Histórico de vendas de um caixa
+      description: |
+        Um caixa só vê as próprias vendas dos últimos 7 dias. Usuários com `ADMIN` ou `ALL`
+        veem todas as vendas de qualquer caixa.
+      operationId: listCashierSells
+      responses:
+        "200":
+          description: Vendas do caixa, da mais recente para a mais antiga.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/SuccessEnvelope"
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        required: [sells]
+                        properties:
+                          sells:
+                            type: array
+                            items:
+                              $ref: "#/components/schemas/Sell"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: "Token devolvido por `POST /auth/login`, no cabeçalho `Authorization: Bearer <token>`."
+
+  parameters:
+    IdPath:
+      name: id
+      in: path
+      required: true
+      schema:
+        type: integer
+
+  responses:
+    MessageOnly:
+      description: Operação concluída (sem `data`).
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/SuccessEnvelope"
+    BadRequest:
+      description: Dados de entrada inválidos.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    Unauthorized:
+      description: Token ausente, inválido ou expirado.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    Forbidden:
+      description: Sem o privilégio necessário.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    NotFound:
+      description: Recurso não encontrado.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    InternalError:
+      description: Erro inesperado; a mensagem é sempre genérica.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          example:
+            status: error
+            message: Erro interno do servidor.
+
+  schemas:
+    Money:
+      type: number
+      description: Valor em dinheiro, com no máximo duas casas decimais.
+    NullableMoney:
+      type: [number, "null"]
+      description: Valor em dinheiro (no máximo duas casas decimais) ou nulo.
+
+    SuccessEnvelope:
+      type: object
+      required: [status, message]
+      properties:
+        status:
+          type: string
+          const: success
+        message:
+          type: string
+        data: {}
+
+    Error:
+      type: object
+      additionalProperties: false
+      required: [status, message]
+      properties:
+        status:
+          type: string
+          const: error
+        message:
+          type: string
+          description: Texto para o operador; nunca traz detalhes internos.
+
+    Session:
+      type: object
+      required: [token, email, account_type, privileges, profile]
+      properties:
+        token:
+          type: string
+        email:
+          type: string
+          format: email
+        account_type:
+          type: string
+          examples: [CAIXA, OWNER]
+        privileges:
+          type: object
+          additionalProperties:
+            type: boolean
+        profile:
+          type: object
+          description: Para caixas, traz `register_number` (texto) e `operator_name`.
+          properties:
+            register_number:
+              type: string
+              maxLength: 50
+              description: No cadastro aceita texto ou inteiro; é sempre gravado e devolvido como texto.
+            operator_name:
+              type: string
+
+    Client:
+      type: object
+      required: [id, cpf, name]
+      properties:
+        id:
+          type: integer
+        cpf:
+          type: string
+        name:
+          type: string
+        nickname:
+          type: [string, "null"]
+        discounts:
+          type: [object, "null"]
+          description: Percentual de desconto por categoria (chaves em minúsculas); `geral` vale para as demais.
+          additionalProperties:
+            type: number
+          examples:
+            - higiene: 15.0
+              geral: 5.0
+        phone:
+          type: [string, "null"]
+        notes:
+          type: [string, "null"]
+
+    ClientCreate:
+      type: object
+      required: [cpf, name]
+      properties:
+        cpf:
+          type: string
+          minLength: 11
+          maxLength: 14
+          description: Pontos e traços são removidos.
+        name:
+          type: string
+          minLength: 1
+        nickname:
+          type: [string, "null"]
+        discounts:
+          type: [object, "null"]
+          additionalProperties:
+            type: number
+        phone:
+          type: [string, "null"]
+        notes:
+          type: [string, "null"]
+
+    Product:
+      type: object
+      required: [id, item, sale_value]
+      properties:
+        id:
+          type: integer
+        item:
+          type: string
+        brand:
+          type: [string, "null"]
+        purchase_value:
+          $ref: "#/components/schemas/NullableMoney"
+        sale_value:
+          $ref: "#/components/schemas/Money"
+        expiration_date:
+          type: [string, "null"]
+          format: date
+        desc:
+          type: [object, "null"]
+        category:
+          type: [string, "null"]
+        supplier_id:
+          type: [integer, "null"]
+
+    ProductWithStock:
+      allOf:
+        - $ref: "#/components/schemas/Product"
+        - type: object
+          required: [quantity_in_stock, quantity_available_for_sale]
+          properties:
+            quantity_in_stock:
+              type: integer
+              description: Soma das quantidades em todos os estoques.
+            quantity_available_for_sale:
+              type: integer
+              description: |
+                Quantidade no estoque `Geral`, o único que a venda debita. `0` se o produto
+                não tem linha no `Geral` ou se esse estoque não existe.
+
+    ProductCreate:
+      type: object
+      required: [item, sale_value]
+      properties:
+        item:
+          type: string
+          minLength: 1
+        brand:
+          type: [string, "null"]
+        purchase_value:
+          type: [number, "null"]
+          maximum: 99999999.99
+        sale_value:
+          type: number
+          exclusiveMinimum: 0
+          maximum: 99999999.99
+        expiration_date:
+          type: [string, "null"]
+          description: Formato `DD-MM-AAAA`.
+          examples: ["31-12-2026"]
+        category:
+          type: [string, "null"]
+
+    Stock:
+      type: object
+      required: [id, name]
+      properties:
+        id:
+          type: integer
+        name:
+          type: string
+        description:
+          type: [string, "null"]
+
+    SellItem:
+      type: object
+      additionalProperties: false
+      required: [product_id, quantity]
+      properties:
+        product_id:
+          type: integer
+        quantity:
+          type: integer
+          minimum: 1
+
+    SellRequest:
+      type: object
+      additionalProperties: false
+      description: Qualquer campo fora desta lista é recusado com 400.
+      required: [id, payment_method, items]
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: UUID v4 gerado pelo caixa uma vez por venda e reaproveitado em novas tentativas da mesma venda.
+        payment_method:
+          type: string
+          minLength: 1
+          maxLength: 50
+          examples: [Dinheiro, Pix, Cartão]
+        received_value:
+          description: |
+            Valor recebido. Só é validado quando `payment_method` é `Dinheiro` (sem diferenciar
+            maiúsculas): então é obrigatório, deve ser um número JSON entre 0 e 99999999.99 e maior
+            ou igual ao total. Nas outras formas é ignorado (qualquer valor, inclusive inválido), e a
+            resposta traz `received_value` e `change` nulos.
+          examples: [50.0, null]
+        client_id:
+          type: [integer, "null"]
+          description: Opcional; quando informado, aplica os descontos do cliente.
+        items:
+          type: array
+          minItems: 1
+          description: Um mesmo `product_id` não pode aparecer duas vezes.
+          items:
+            $ref: "#/components/schemas/SellItem"
+
+    SellResult:
+      type: object
+      required: [sell_id, subtotal_value, discount_value, total_value, received_value, change]
+      properties:
+        sell_id:
+          type: string
+          format: uuid
+        subtotal_value:
+          $ref: "#/components/schemas/Money"
+        discount_value:
+          $ref: "#/components/schemas/Money"
+        total_value:
+          $ref: "#/components/schemas/Money"
+        received_value:
+          $ref: "#/components/schemas/NullableMoney"
+        change:
+          $ref: "#/components/schemas/NullableMoney"
+
+    SellResponse:
+      allOf:
+        - $ref: "#/components/schemas/SuccessEnvelope"
+        - type: object
+          required: [data]
+          properties:
+            data:
+              $ref: "#/components/schemas/SellResult"
+
+    SoldItem:
+      type: object
+      required: [product_id, product_name, quantity, unit_value, total_value]
+      properties:
+        product_id:
+          type: integer
+        product_name:
+          type: string
+        quantity:
+          type: integer
+        unit_value:
+          $ref: "#/components/schemas/Money"
+        total_value:
+          $ref: "#/components/schemas/Money"
+
+    Sell:
+      type: object
+      required: [id, id_caixa, operator, sell_time, total_value, payment_method, items_sold]
+      properties:
+        id:
+          type: string
+        id_caixa:
+          type: string
+        operator:
+          type: string
+        sell_time:
+          type: string
+          format: date-time
+        total_value:
+          $ref: "#/components/schemas/Money"
+        payment_method:
+          type: string
+        received_value:
+          $ref: "#/components/schemas/NullableMoney"
+        change:
+          $ref: "#/components/schemas/NullableMoney"
+        client_id:
+          type: [integer, "null"]
+        items_sold:
+          type: array
+          items:
+            $ref: "#/components/schemas/SoldItem"

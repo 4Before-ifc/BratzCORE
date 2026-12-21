@@ -5,14 +5,15 @@ Este módulo expõe os endpoints da API para o CRUD (Create, Read, Update, Delet
 de contas de usuário. A lógica de negócio e validação é importada de 'utils.accounts'.
 """
 
-from flask import Blueprint, request, g
-from models.user import User, db
-from utils.responses import success_response, error_response
-import utils.auth as auth_utils
+from flask import Blueprint, g, request
 from sqlalchemy.orm.attributes import flag_modified
 
 # Importa as constantes e funções de validação do novo módulo utilitário
 import utils.accounts as account_utils
+import utils.auth as auth_utils
+from models.user import User, db
+from utils.db import commit_or_conflict
+from utils.responses import error_response, success_response
 
 accounts_bp = Blueprint("accounts", __name__)
 
@@ -20,6 +21,7 @@ accounts_bp = Blueprint("accounts", __name__)
 # ==================================
 # ==== CRUD DE CONTAS DE USUÁRIO ====
 # ==================================
+
 
 @accounts_bp.route("/accounts", methods=["GET"])
 @auth_utils.token_required
@@ -37,7 +39,7 @@ def list_accounts():
 @auth_utils.privilege_required("ADMIN")
 def get_account(user_id):
     """Retorna os dados de uma conta específica por ID."""
-    user = User.query.get_or_404(user_id)
+    user = db.get_or_404(User, user_id)
     return success_response("Conta recuperada com sucesso", user.to_dict())
 
 
@@ -50,7 +52,7 @@ def create_account():
     A lógica de validação complexa é delegada para o módulo `utils.accounts`.
     """
     data = request.get_json(silent=True) or {}
-    
+
     email = (data.get("email") or "").strip().lower()
     password = data.get("password")
     account_type = (data.get("account_type") or "").strip().upper()
@@ -85,12 +87,8 @@ def create_account():
     new_user = User(email=email, account_type=account_type, privileges=privileges, profile=profile)
     new_user.set_password(password)
 
-    try:
-        db.session.add(new_user)
-        db.session.commit()
-    except Exception as e:
-        db.session.rollback()
-        return error_response(f"Falha ao criar conta: {str(e)}", 500)
+    db.session.add(new_user)
+    commit_or_conflict("O e-mail informado já está registrado.")
 
     return success_response("Conta criada com sucesso", new_user.to_dict(), 201)
 
@@ -103,7 +101,7 @@ def update_account_profile(user_id):
     Atualiza o JSON de perfil de uma conta que suporte perfis
     (CAIXA, STORAGE, SUPERVISOR).
     """
-    user = User.query.get_or_404(user_id)
+    user = db.get_or_404(User, user_id)
     profile_data = request.get_json(silent=True) or {}
     profile, errors = {}, []
 
@@ -118,7 +116,10 @@ def update_account_profile(user_id):
     if not validator_func:
         return error_response(f"Contas do tipo '{user.account_type}' não possuem um perfil editável.", 400)
 
-    profile, errors = validator_func(profile_data)
+    if user.account_type == account_utils.ACCOUNT_CAIXA:
+        profile, errors = validator_func(profile_data, exclude_user_id=user.id)
+    else:
+        profile, errors = validator_func(profile_data)
     if errors:
         return error_response("; ".join(errors), 400)
 
@@ -126,11 +127,7 @@ def update_account_profile(user_id):
     # Avisa o SQLAlchemy que um campo JSON mutável foi alterado
     flag_modified(user, "profile")
 
-    try:
-        db.session.commit()
-    except Exception as e:
-        db.session.rollback()
-        return error_response(f"Falha ao atualizar o perfil: {str(e)}", 500)
+    db.session.commit()
 
     return success_response("Perfil da conta atualizado com sucesso.", {"profile": user.profile})
 
@@ -142,8 +139,8 @@ def update_account_privileges(user_id):
     """
     Atualiza o JSON de privilégios de uma conta do tipo CUSTOM.
     """
-    user = User.query.get_or_404(user_id)
-    
+    user = db.get_or_404(User, user_id)
+
     if user.account_type != account_utils.ACCOUNT_CUSTOM:
         return error_response("Apenas contas do tipo CUSTOM podem ter seus privilégios modificados.", 400)
 
@@ -157,11 +154,7 @@ def update_account_privileges(user_id):
     # Avisa o SQLAlchemy que um campo JSON mutável foi alterado
     flag_modified(user, "privileges")
 
-    try:
-        db.session.commit()
-    except Exception as e:
-        db.session.rollback()
-        return error_response(f"Falha ao atualizar privilégios: {str(e)}", 500)
+    db.session.commit()
 
     return success_response("Privilégios da conta atualizados com sucesso.", {"privileges": user.privileges})
 
@@ -178,17 +171,13 @@ def delete_account(user_id):
     if g.current_user.id == user_id:
         return error_response("Você não pode deletar sua própria conta.", 403)
 
-    user = User.query.get_or_404(user_id)
-    
+    user = db.get_or_404(User, user_id)
+
     # Adicional: Regra de negócio para não permitir deletar o OWNER principal
     if user.account_type == account_utils.ACCOUNT_OWNER:
         return error_response("A conta principal do sistema (OWNER) não pode ser deletada.", 403)
 
-    try:
-        db.session.delete(user)
-        db.session.commit()
-    except Exception as e:
-        db.session.rollback()
-        return error_response(f"Falha ao deletar a conta: {str(e)}", 500)
+    db.session.delete(user)
+    db.session.commit()
 
     return success_response("Conta deletada com sucesso.")

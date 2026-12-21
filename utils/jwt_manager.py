@@ -11,11 +11,14 @@ Ele é responsável por:
   comuns como tokens expirados ou com assinatura inválida.
 """
 
+from datetime import timedelta
+from typing import Any, Dict, Optional
+
 import jwt
 from flask import current_app
-from datetime import datetime, timedelta
-from typing import Dict, Any, Optional
+
 from models.user import User
+from utils.time import utcnow
 
 
 def generate_token(user: User) -> str:
@@ -37,12 +40,12 @@ def generate_token(user: User) -> str:
         "email": user.email,
         # 'exp' (Expiration Time) é uma claim padrão do JWT.
         # Define o tempo de vida do token para aumentar a segurança.
-        "exp": datetime.utcnow() + timedelta(days=1)  # TODO: Tornar o tempo de expiração configurável
+        "exp": utcnow() + timedelta(days=1),  # TODO: Tornar o tempo de expiração configurável
     }
-    
+
     secret_key = current_app.config["JWT_SECRET_KEY"]
     token = jwt.encode(payload, secret_key, algorithm="HS256")
-    
+
     return token
 
 

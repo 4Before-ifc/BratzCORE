@@ -1,0 +1,32 @@
+services:
+  api:
+    build: .
+    env_file: .env
+    environment:
+      DATABASE_URL: postgresql+psycopg://bratz:bratz@db:5432/bratz
+    depends_on:
+      db:
+        condition: service_healthy
+    ports:
+      - "5000:5000"
+
+  db:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: bratz
+      POSTGRES_PASSWORD: bratz
+      POSTGRES_DB: bratz
+    ports:
+      # Porta do host configurável caso a 5432 já esteja em uso (ex.: POSTGRES_PORT=55432).
+      - "${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./docker/postgres-init.sql:/docker-entrypoint-initdb.d/postgres-init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U bratz -d bratz"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  pgdata:
