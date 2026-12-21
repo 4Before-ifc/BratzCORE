@@ -29,7 +29,7 @@ from utils.accounts import DEFAULT_PRIVILEGES, ACCOUNT_CAIXA
 # --- Dados Iniciais Centralizados ---
 
 CORE_USERS = [
-    {"filters": {"email": "owner@market.com"}, "defaults": {"account_type": "OWNER", "privileges": {"ADMIN": True, "ALL": True}, "password": "StrongPass123!"}},
+    {"filters": {"email": "owner@market.com"}, "defaults": {"account_type": "OWNER", "privileges": {"ADMIN": True, "ALL": True}, "profile": {"register_number": "ADM01", "operator_name": "Proprietário"}, "password": "StrongPass123!"}},
     {"filters": {"email": "caixa01@market.com"}, "defaults": {"account_type": "CAIXA", "privileges": DEFAULT_PRIVILEGES[ACCOUNT_CAIXA], "profile": {"register_number": "CX001", "operator_name": "Caixa Padrão"}, "password": "CaixaPass123!"}}
 ]
 
@@ -92,6 +92,12 @@ def seed_users(session):
             print(f"    -> Usuário '{user.email}' criado.")
         else:
             print(f"    -> Usuário '{user.email}' já existe.")
+            # Contas criadas antes de o perfil existir no seeder (ex: owner) ganham o perfil
+            # padrão, pois o BratzCAIXA precisa de register_number e operator_name para vender.
+            default_profile = user_data['defaults'].get('profile')
+            if default_profile and not user.profile:
+                user.profile = dict(default_profile)
+                print(f"       + Perfil padrão adicionado a '{user.email}'.")
     return session.query(User).filter_by(email="caixa01@market.com").first()
 
 def seed_suppliers(session):
