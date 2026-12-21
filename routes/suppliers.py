@@ -62,7 +62,7 @@ def list_suppliers():
 @auth_utils.token_required
 def get_supplier(supplier_id):
     """Retorna um fornecedor específico."""
-    supplier = Supplier.query.get_or_404(supplier_id)
+    supplier = db.get_or_404(Supplier, supplier_id)
     return success_response("Fornecedor recuperado com sucesso.", supplier.to_dict())
 
 
@@ -71,7 +71,7 @@ def get_supplier(supplier_id):
 @auth_utils.privilege_required("ADMIN")
 def update_supplier(supplier_id):
     """Atualiza um fornecedor existente."""
-    supplier = Supplier.query.get_or_404(supplier_id)
+    supplier = db.get_or_404(Supplier, supplier_id)
     data = request.get_json(silent=True) or {}
     try:
         payload = SupplierPayload(**data)
@@ -90,7 +90,7 @@ def update_supplier(supplier_id):
 @auth_utils.privilege_required("ADMIN")
 def delete_supplier(supplier_id):
     """Deleta um fornecedor."""
-    supplier = Supplier.query.get_or_404(supplier_id)
+    supplier = db.get_or_404(Supplier, supplier_id)
 
     # Regra de negócio: antes de deletar, desvincula os produtos
     Product.query.filter_by(supplier_id=supplier_id).update({"supplier_id": None})
@@ -104,6 +104,6 @@ def delete_supplier(supplier_id):
 @auth_utils.token_required
 def get_supplier_products(supplier_id):
     """Lista todos os produtos associados a um fornecedor específico."""
-    supplier = Supplier.query.get_or_404(supplier_id)
+    supplier = db.get_or_404(Supplier, supplier_id)
     products = [p.to_dict() for p in supplier.products]
     return success_response(f"Produtos do fornecedor '{supplier.name}' recuperados.", {"products": products})

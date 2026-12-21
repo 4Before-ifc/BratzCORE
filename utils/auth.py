@@ -17,7 +17,7 @@ from typing import Callable
 
 from flask import g, request
 
-from models.user import User
+from models.user import User, db
 from utils.jwt_manager import decode_token
 from utils.responses import error_response
 
@@ -53,7 +53,7 @@ def token_required(f: Callable) -> Callable:
             return error_response("Token inválido ou expirado.", 401)
 
         # Busca o usuário no banco de dados com base no ID contido no token
-        user = User.query.get(payload.get("user_id"))
+        user = db.session.get(User, payload.get("user_id"))
         if not user:
             return error_response("Usuário associado ao token não existe mais.", 401)
 

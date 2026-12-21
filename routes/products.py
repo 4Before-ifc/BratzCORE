@@ -11,16 +11,43 @@ from typing import Optional
 
 from flask import Blueprint, request
 from pydantic import BaseModel, Field, ValidationError, field_validator, model_validator
-from sqlalchemy import func
+from sqlalchemy import case, func
 
 import utils.auth as auth_utils
 from models.product import Product, db
-from models.stock import stock_item
+from models.stock import Stock, stock_item
 from utils.db import commit_or_conflict
 from utils.money import MAX_MONEY, quantize, to_json
 from utils.responses import error_response, success_response
 
 products_bp = Blueprint("products", __name__)
+
+GENERAL_STOCK_NAME = "Geral"  # a venda só debita este estoque (services/sales.py)
+
+
+def _stock_totals_subquery():
+    """Por produto: soma em todos os estoques (`total_stock`) e a quantidade no estoque `Geral` (`geral_stock`)."""
+    in_general = case((Stock.name == GENERAL_STOCK_NAME, stock_item.c.quantity), else_=0)
+    return (
+        db.session.query(
+            stock_item.c.product_id.label("product_id"),
+            func.sum(stock_item.c.quantity).label("total_stock"),
+            func.sum(in_general).label("geral_stock"),
+        )
+        .join(Stock, Stock.id == stock_item.c.stock_id)
+        .group_by(stock_item.c.product_id)
+        .subquery()
+    )
+
+
+def _stock_quantities(product_id: int) -> tuple[int, int]:
+    """(`quantity_in_stock`, `quantity_available_for_sale`) de um produto."""
+    sub = _stock_totals_subquery()
+    row = db.session.query(sub.c.total_stock, sub.c.geral_stock).filter(sub.c.product_id == product_id).one_or_none()
+    if row is None:
+        return 0, 0
+    return int(row.total_stock or 0), int(row.geral_stock or 0)
+
 
 # --- Modelos de Validação de Dados (Pydantic) ---
 
@@ -121,13 +148,9 @@ def list_products():
     page = request.args.get("page", 1, type=int)
     per_page = request.args.get("per_page", 20, type=int)
 
-    stock_subquery = (
-        db.session.query(stock_item.c.product_id, func.sum(stock_item.c.quantity).label("total_stock"))
-        .group_by(stock_item.c.product_id)
-        .subquery()
-    )
+    stock_subquery = _stock_totals_subquery()
 
-    query = db.session.query(Product, stock_subquery.c.total_stock).outerjoin(
+    query = db.session.query(Product, stock_subquery.c.total_stock, stock_subquery.c.geral_stock).outerjoin(
         stock_subquery, Product.id == stock_subquery.c.product_id
     )
 
@@ -136,12 +159,13 @@ def list_products():
     if brand_filter:
         query = query.filter(Product.brand.ilike(f"%{brand_filter}%"))
 
-    products_pagination = query.paginate(page=page, per_page=per_page, error_out=False)
+    products_pagination = query.order_by(Product.id).paginate(page=page, per_page=per_page, error_out=False)
 
     products_list = []
-    for product, total_stock in products_pagination.items:
+    for product, total_stock, geral_stock in products_pagination.items:
         product_data = product.to_dict()
-        product_data["quantity_in_stock"] = total_stock or 0
+        product_data["quantity_in_stock"] = int(total_stock or 0)
+        product_data["quantity_available_for_sale"] = int(geral_stock or 0)
         products_list.append(product_data)
 
     return success_response(
@@ -159,13 +183,13 @@ def list_products():
 @auth_utils.token_required
 def get_product(product_id):
     """Retorna um produto específico pelo ID com estoque calculado."""
-    product = Product.query.get_or_404(product_id)
+    product = db.get_or_404(Product, product_id)
 
-    stmt = db.select(func.sum(stock_item.c.quantity)).where(stock_item.c.product_id == product_id)
-    total_stock = db.session.execute(stmt).scalar_one_or_none()
+    total_stock, geral_stock = _stock_quantities(product_id)
 
     product_data = product.to_dict()
-    product_data["quantity_in_stock"] = total_stock or 0
+    product_data["quantity_in_stock"] = total_stock
+    product_data["quantity_available_for_sale"] = geral_stock
 
     return success_response("Produto recuperado com sucesso", product_data)
 
@@ -190,7 +214,7 @@ def update_product(product_id):
     Retorna:
     - 200 OK: Produto atualizado com sucesso, com os novos dados.
     """
-    product = Product.query.get_or_404(product_id)
+    product = db.get_or_404(Product, product_id)
     data = request.get_json(silent=True) or {}
 
     try:
@@ -209,11 +233,11 @@ def update_product(product_id):
     db.session.commit()
 
     # Recalcula o estoque para retornar o dado completo
-    stmt = db.select(func.sum(stock_item.c.quantity)).where(stock_item.c.product_id == product_id)
-    total_stock = db.session.execute(stmt).scalar_one_or_none()
+    total_stock, geral_stock = _stock_quantities(product_id)
 
     product_data = product.to_dict()
-    product_data["quantity_in_stock"] = total_stock or 0
+    product_data["quantity_in_stock"] = total_stock
+    product_data["quantity_available_for_sale"] = geral_stock
 
     return success_response("Produto atualizado com sucesso.", product_data)
 
@@ -223,7 +247,7 @@ def update_product(product_id):
 @auth_utils.privilege_required("STOCK_MODIFIER")
 def delete_product(product_id):
     """Deleta um produto pelo ID, incluindo suas referências em estoques."""
-    product = Product.query.get_or_404(product_id)
+    product = db.get_or_404(Product, product_id)
     # Remove as associações do produto em todos os estoques
     delete_stmt = db.delete(stock_item).where(stock_item.c.product_id == product_id)
     db.session.execute(delete_stmt)
@@ -247,16 +271,10 @@ def get_low_stock_report():
     page = request.args.get("page", 1, type=int)
     per_page = request.args.get("per_page", 20, type=int)
 
-    stock_subquery = (
-        db.session.query(
-            stock_item.c.product_id.label("product_id"), func.sum(stock_item.c.quantity).label("total_stock")
-        )
-        .group_by(stock_item.c.product_id)
-        .subquery()
-    )
+    stock_subquery = _stock_totals_subquery()
 
     query = (
-        db.session.query(Product, stock_subquery.c.total_stock)
+        db.session.query(Product, stock_subquery.c.total_stock, stock_subquery.c.geral_stock)
         .join(stock_subquery, Product.id == stock_subquery.c.product_id)
         .filter(stock_subquery.c.total_stock <= threshold)
     )
@@ -270,10 +288,11 @@ def get_low_stock_report():
             "id": p.id,
             "item": p.item,
             "brand": p.brand,
-            "quantity_in_stock": total_stock or 0,
+            "quantity_in_stock": int(total_stock or 0),
+            "quantity_available_for_sale": int(geral_stock or 0),
             "sale_value": to_json(p.sale_value),
         }
-        for p, total_stock in products_pagination.items
+        for p, total_stock, geral_stock in products_pagination.items
     ]
 
     return success_response(
@@ -299,14 +318,10 @@ def get_expiring_products_report():
     today = date.today()
     expiration_limit_date = today + timedelta(days=days_ahead)
 
-    stock_subquery = (
-        db.session.query(stock_item.c.product_id, func.sum(stock_item.c.quantity).label("total_stock"))
-        .group_by(stock_item.c.product_id)
-        .subquery()
-    )
+    stock_subquery = _stock_totals_subquery()
 
     query = (
-        db.session.query(Product, stock_subquery.c.total_stock)
+        db.session.query(Product, stock_subquery.c.total_stock, stock_subquery.c.geral_stock)
         .outerjoin(stock_subquery, Product.id == stock_subquery.c.product_id)
         .filter(Product.expiration_date.isnot(None), Product.expiration_date.between(today, expiration_limit_date))
     )
@@ -320,10 +335,11 @@ def get_expiring_products_report():
             "id": p.id,
             "item": p.item,
             "brand": p.brand,
-            "quantity_in_stock": total_stock or 0,
+            "quantity_in_stock": int(total_stock or 0),
+            "quantity_available_for_sale": int(geral_stock or 0),
             "expiration_date": str(p.expiration_date),
         }
-        for p, total_stock in products_pagination.items
+        for p, total_stock, geral_stock in products_pagination.items
     ]
 
     return success_response(

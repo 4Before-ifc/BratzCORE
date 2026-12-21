@@ -6,12 +6,22 @@ foi pago; preço, desconto, total, troco, operador e caixa são decididos aqui.
 """
 
 from dataclasses import dataclass
-from datetime import datetime
 from decimal import Decimal, InvalidOperation
-from typing import Annotated
+from typing import Annotated, Any
 from uuid import UUID
 
-from pydantic import UUID4, BaseModel, ConfigDict, Field, StrictFloat, StrictInt, StringConstraints, model_validator
+from pydantic import (
+    UUID4,
+    BaseModel,
+    ConfigDict,
+    Field,
+    StrictFloat,
+    StrictInt,
+    StringConstraints,
+    TypeAdapter,
+    ValidationError,
+    model_validator,
+)
 from sqlalchemy.exc import IntegrityError
 
 from models.client import Client
@@ -22,6 +32,7 @@ from models.user import User
 from utils.error_handling import ConflictError, ForbiddenError, InvalidInputError, ResourceNotFoundError
 from utils.extensions import db
 from utils.money import MAX_MONEY, quantize
+from utils.time import utcnow
 
 CASH_METHOD = "dinheiro"
 GENERAL_DISCOUNT_KEY = "geral"
@@ -32,6 +43,9 @@ PRODUCT_NAME_MAX = 150
 
 
 # --- Payloads (Pydantic) ---
+
+# Valor recebido no Dinheiro: número JSON (sem strings nem booleanos), de 0 até o limite da coluna.
+_RECEIVED_VALUE = TypeAdapter(Annotated[StrictInt | StrictFloat, Field(ge=0, le=MAX_MONEY)])
 
 
 class ItemPayload(BaseModel):
@@ -50,7 +64,8 @@ class SellPayload(BaseModel):
 
     id: UUID4
     payment_method: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=50)]
-    received_value: StrictInt | StrictFloat | None = Field(default=None, ge=0, le=MAX_MONEY)
+    # Só é validado no pagamento em Dinheiro; nas outras formas é ignorado (ver check_received_value).
+    received_value: Any = None
     client_id: StrictInt | None = None
     items: list[ItemPayload] = Field(min_length=1)
 
@@ -61,6 +76,17 @@ class SellPayload(BaseModel):
             if item.product_id in seen:
                 raise ValueError(f"o produto {item.product_id} aparece mais de uma vez na venda")
             seen.add(item.product_id)
+        return self
+
+    @model_validator(mode="after")
+    def check_received_value(self) -> "SellPayload":
+        if not self.is_cash:
+            self.received_value = None
+        elif self.received_value is not None:
+            try:
+                self.received_value = _RECEIVED_VALUE.validate_python(self.received_value)
+            except ValidationError:
+                raise ValueError(f"received_value deve ser um número entre 0 e {MAX_MONEY}") from None
         return self
 
     @property
@@ -176,6 +202,8 @@ def register_sale(payload: SellPayload, user: User) -> SaleResult:
     subtotal = sum((line[3] for line in lines), ZERO)
     discount = sum((line[4] for line in lines), ZERO)
     total = subtotal - discount
+    if subtotal > Decimal(str(MAX_MONEY)):
+        raise InvalidInputError(f"O total da venda não pode passar de {MAX_MONEY}.")
 
     received = change = None
     if payload.is_cash:
@@ -208,7 +236,7 @@ def register_sale(payload: SellPayload, user: User) -> SaleResult:
             id=sell_id,
             id_caixa=register_number,
             operator=operator_name,
-            sell_time=datetime.utcnow(),
+            sell_time=utcnow(),
             total_value=total,
             payment_method=payload.payment_method,
             received_value=received,

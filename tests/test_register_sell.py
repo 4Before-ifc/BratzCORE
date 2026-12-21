@@ -326,3 +326,20 @@ def test_nome_longo_do_produto_nao_quebra_a_venda(cenario, make_product):
     assert r.status_code == 201
     item = ItemSold.query.filter_by(sell_id=r.get_json()["data"]["sell_id"]).one()
     assert item.product_name == nome[:150]
+
+
+@pytest.mark.parametrize("valor", [-1, "abc", 1e12, {"x": 1}])
+def test_pix_ignora_received_value_invalido(cenario, valor):
+    r = post(cenario, venda(cenario, payment_method="Pix", received_value=valor))
+    assert r.status_code == 201
+    d = r.get_json()["data"]
+    assert d["received_value"] is None
+    assert d["change"] is None
+
+
+@pytest.mark.parametrize("valor", [-1, "abc", "50", True, 1e12])
+def test_dinheiro_com_received_value_invalido_400(cenario, valor):
+    r = post(cenario, venda(cenario, payment_method="DINHEIRO", received_value=valor))
+    assert r.status_code == 400
+    assert set(r.get_json()) == {"status", "message"}
+    assert Sell.query.count() == 0

@@ -39,7 +39,7 @@ def list_accounts():
 @auth_utils.privilege_required("ADMIN")
 def get_account(user_id):
     """Retorna os dados de uma conta específica por ID."""
-    user = User.query.get_or_404(user_id)
+    user = db.get_or_404(User, user_id)
     return success_response("Conta recuperada com sucesso", user.to_dict())
 
 
@@ -101,7 +101,7 @@ def update_account_profile(user_id):
     Atualiza o JSON de perfil de uma conta que suporte perfis
     (CAIXA, STORAGE, SUPERVISOR).
     """
-    user = User.query.get_or_404(user_id)
+    user = db.get_or_404(User, user_id)
     profile_data = request.get_json(silent=True) or {}
     profile, errors = {}, []
 
@@ -116,7 +116,10 @@ def update_account_profile(user_id):
     if not validator_func:
         return error_response(f"Contas do tipo '{user.account_type}' não possuem um perfil editável.", 400)
 
-    profile, errors = validator_func(profile_data)
+    if user.account_type == account_utils.ACCOUNT_CAIXA:
+        profile, errors = validator_func(profile_data, exclude_user_id=user.id)
+    else:
+        profile, errors = validator_func(profile_data)
     if errors:
         return error_response("; ".join(errors), 400)
 
@@ -136,7 +139,7 @@ def update_account_privileges(user_id):
     """
     Atualiza o JSON de privilégios de uma conta do tipo CUSTOM.
     """
-    user = User.query.get_or_404(user_id)
+    user = db.get_or_404(User, user_id)
 
     if user.account_type != account_utils.ACCOUNT_CUSTOM:
         return error_response("Apenas contas do tipo CUSTOM podem ter seus privilégios modificados.", 400)
@@ -168,7 +171,7 @@ def delete_account(user_id):
     if g.current_user.id == user_id:
         return error_response("Você não pode deletar sua própria conta.", 403)
 
-    user = User.query.get_or_404(user_id)
+    user = db.get_or_404(User, user_id)
 
     # Adicional: Regra de negócio para não permitir deletar o OWNER principal
     if user.account_type == account_utils.ACCOUNT_OWNER:

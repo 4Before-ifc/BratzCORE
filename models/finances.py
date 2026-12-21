@@ -5,10 +5,9 @@ Este módulo define as tabelas do banco de dados relacionadas a transações
 financeiras, primariamente as vendas e os itens contidos nelas.
 """
 
-from datetime import datetime
-
 from utils.extensions import db
 from utils.money import to_json
+from utils.time import utcnow
 
 
 class Sell(db.Model):
@@ -26,7 +25,7 @@ class Sell(db.Model):
     id_caixa = db.Column(db.String(50), nullable=False, comment="Identificador do caixa/estação que realizou a venda.")
     operator = db.Column(db.String(100), nullable=False, comment="Nome do operador que realizou a venda.")
     sell_time = db.Column(
-        db.DateTime, nullable=False, default=datetime.utcnow, comment="Data e hora UTC em que a venda foi registrada."
+        db.DateTime, nullable=False, default=utcnow, comment="Data e hora UTC em que a venda foi registrada."
     )
     total_value = db.Column(
         db.Numeric(10, 2), nullable=False, comment="Valor total final da venda, com descontos aplicados."

@@ -11,7 +11,7 @@ from decimal import Decimal
 
 from flask import Blueprint, g, request
 from pydantic import ValidationError
-from sqlalchemy import extract, func
+from sqlalchemy import and_, case, extract, func
 
 import utils.auth as auth_utils
 from models.finances import ItemSold, Sell
@@ -21,6 +21,7 @@ from utils.error_handling import InvalidInputError
 from utils.extensions import db
 from utils.money import to_json
 from utils.responses import error_response, success_response
+from utils.time import utcnow
 
 finances_bp = Blueprint("finances", __name__)
 
@@ -45,6 +46,25 @@ def _parse_date_or_default(date_str: str | None, default_date: date) -> date:
         return datetime.strptime(date_str, "%Y-%m-%d").date()
     except (ValueError, TypeError):
         return default_date
+
+
+def _sales_summary(period_filter) -> dict:
+    """Receita, nº de vendas e itens vendidos do período, contando cada venda uma única vez."""
+    sales = db.session.query(func.sum(Sell.total_value), func.count(Sell.id)).filter(period_filter).one()
+    items_sold = (
+        db.session.query(func.sum(ItemSold.quantity))
+        .join(Sell, ItemSold.sell_id == Sell.id)
+        .filter(period_filter)
+        .scalar()
+    )
+    total_revenue = sales[0] or Decimal("0")
+    total_sales_count = sales[1] or 0
+    return {
+        "total_revenue": to_json(total_revenue),
+        "total_sales_count": total_sales_count,
+        "total_items_sold": int(items_sold or 0),
+        "average_ticket": to_json(total_revenue / total_sales_count) if total_sales_count > 0 else 0.0,
+    }
 
 
 # ==================================
@@ -101,12 +121,14 @@ def get_specific_sells(cashier_id: str):
     is_admin = user.privileges.get("ALL", False) or user.privileges.get("ADMIN", False)
 
     if not is_admin:
-        if user.account_type != "CAIXA" or user.profile.get("register_number") != cashier_id:
+        profile = user.profile if isinstance(user.profile, dict) else {}
+        register_number = profile.get("register_number")
+        if user.account_type != "CAIXA" or register_number in (None, "") or str(register_number) != cashier_id:
             return error_response("Acesso negado.", 403)
 
     query = Sell.query.filter_by(id_caixa=cashier_id)
     if not is_admin:
-        query = query.filter(Sell.sell_time >= datetime.utcnow() - timedelta(days=7))
+        query = query.filter(Sell.sell_time >= utcnow() - timedelta(days=7))
 
     sells = query.order_by(Sell.sell_time.desc()).all()
     sells_data = [s.to_dict() for s in sells]
@@ -125,26 +147,9 @@ def get_daily_summary():
     """Retorna um resumo financeiro para um dia específico."""
     target_date = _parse_date_or_default(request.args.get("date"), date.today())
 
-    summary = (
-        db.session.query(
-            func.sum(Sell.total_value).label("total_revenue"),
-            func.count(Sell.id).label("total_sales_count"),
-            func.sum(ItemSold.quantity).label("total_items_sold"),
-        )
-        .join(ItemSold, Sell.id == ItemSold.sell_id)
-        .filter(func.date(Sell.sell_time) == target_date)
-        .one()
-    )
-
-    total_revenue = summary.total_revenue or Decimal("0")
-    total_sales_count = summary.total_sales_count or 0
-
     response_data = {
         "date": target_date.isoformat(),
-        "total_revenue": to_json(total_revenue),
-        "total_sales_count": total_sales_count,
-        "total_items_sold": int(summary.total_items_sold or 0),
-        "average_ticket": to_json(total_revenue / total_sales_count) if total_sales_count > 0 else 0.0,
+        **_sales_summary(func.date(Sell.sell_time) == target_date),
     }
     return success_response(f"Resumo para a data {target_date.strftime('%d/%m/%Y')}.", response_data)
 
@@ -158,26 +163,9 @@ def get_monthly_summary():
     year = request.args.get("year", today.year, type=int)
     month = request.args.get("month", today.month, type=int)
 
-    summary = (
-        db.session.query(
-            func.sum(Sell.total_value).label("total_revenue"),
-            func.count(Sell.id).label("total_sales_count"),
-            func.sum(ItemSold.quantity).label("total_items_sold"),
-        )
-        .join(ItemSold, Sell.id == ItemSold.sell_id)
-        .filter(extract("year", Sell.sell_time) == year, extract("month", Sell.sell_time) == month)
-        .one()
-    )
-
-    total_revenue = summary.total_revenue or Decimal("0")
-    total_sales_count = summary.total_sales_count or 0
-
     response_data = {
         "month": f"{str(month).zfill(2)}/{year}",
-        "total_revenue": to_json(total_revenue),
-        "total_sales_count": total_sales_count,
-        "total_items_sold": int(summary.total_items_sold or 0),
-        "average_ticket": to_json(total_revenue / total_sales_count) if total_sales_count > 0 else 0.0,
+        **_sales_summary(and_(extract("year", Sell.sell_time) == year, extract("month", Sell.sell_time) == month)),
     }
     return success_response(f"Resumo para o mês {month}/{year}.", response_data)
 
@@ -247,12 +235,23 @@ def get_profit_margin_report():
     start_date = _parse_date_or_default(request.args.get("start_date"), date.today() - timedelta(days=30))
     end_date = _parse_date_or_default(request.args.get("end_date"), date.today())
 
+    # Soma dos itens de cada venda, para ratear o desconto da venda entre os itens.
+    items_total = (
+        db.session.query(ItemSold.sell_id, func.sum(ItemSold.total_value).label("items_total"))
+        .group_by(ItemSold.sell_id)
+        .subquery()
+    )
+    net_item_revenue = case(
+        (items_total.c.items_total > 0, ItemSold.total_value * Sell.total_value / items_total.c.items_total),
+        else_=0,
+    )
     report = (
         db.session.query(
-            func.sum(ItemSold.total_value).label("total_revenue"),
+            func.sum(net_item_revenue).label("total_revenue"),
             func.sum(ItemSold.quantity * Product.purchase_value).label("total_cost_of_goods"),
         )
         .join(Sell, ItemSold.sell_id == Sell.id)
+        .join(items_total, items_total.c.sell_id == Sell.id)
         .join(Product, ItemSold.product_id == Product.id)
         .filter(Product.purchase_value.isnot(None))
         .filter(Sell.sell_time.between(start_date, end_date + timedelta(days=1)))

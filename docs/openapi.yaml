@@ -139,7 +139,9 @@ paths:
     delete:
       tags: [clients]
       summary: Remove um cliente
-      description: Requer o privilégio `CLIENT_CREATOR` (ou `ALL`).
+      description: |
+        Requer o privilégio `CLIENT_CREATOR` (ou `ALL`). Cliente com vendas registradas
+        não pode ser excluído (**409**).
       operationId: deleteClient
       responses:
         "200":
@@ -150,6 +152,12 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+        "409":
+          description: O cliente tem vendas registradas e não pode ser excluído.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
 
   /products:
     get:
@@ -564,10 +572,12 @@ components:
             type: boolean
         profile:
           type: object
-          description: Para caixas, traz `register_number` e `operator_name`.
+          description: Para caixas, traz `register_number` (texto) e `operator_name`.
           properties:
             register_number:
-              type: [string, integer]
+              type: string
+              maxLength: 50
+              description: No cadastro aceita texto ou inteiro; é sempre gravado e devolvido como texto.
             operator_name:
               type: string
 
@@ -647,11 +657,16 @@ components:
       allOf:
         - $ref: "#/components/schemas/Product"
         - type: object
-          required: [quantity_in_stock]
+          required: [quantity_in_stock, quantity_available_for_sale]
           properties:
             quantity_in_stock:
               type: integer
               description: Soma das quantidades em todos os estoques.
+            quantity_available_for_sale:
+              type: integer
+              description: |
+                Quantidade no estoque `Geral`, o único que a venda debita. `0` se o produto
+                não tem linha no `Geral` ou se esse estoque não existe.
 
     ProductCreate:
       type: object
@@ -714,10 +729,12 @@ components:
           maxLength: 50
           examples: [Dinheiro, Pix, Cartão]
         received_value:
-          type: [number, "null"]
-          minimum: 0
-          maximum: 99999999.99
-          description: Obrigatório quando `payment_method` é `Dinheiro` (sem diferenciar maiúsculas) e maior ou igual ao total. Ignorado nas outras formas.
+          description: |
+            Valor recebido. Só é validado quando `payment_method` é `Dinheiro` (sem diferenciar
+            maiúsculas): então é obrigatório, deve ser um número JSON entre 0 e 99999999.99 e maior
+            ou igual ao total. Nas outras formas é ignorado (qualquer valor, inclusive inválido), e a
+            resposta traz `received_value` e `change` nulos.
+          examples: [50.0, null]
         client_id:
           type: [integer, "null"]
           description: Opcional; quando informado, aplica os descontos do cliente.

@@ -17,6 +17,7 @@ from sqlalchemy.orm.attributes import flag_modified
 import utils.auth as auth_utils
 from models.client import Client, db
 from utils.db import commit_or_conflict
+from utils.error_handling import ConflictError
 from utils.responses import error_response, success_response
 
 clients_bp = Blueprint("clients", __name__)
@@ -174,7 +175,7 @@ def get_client(client_id):
     - 200 OK: Dados do cliente.
     - 404 Not Found: Cliente com o ID especificado não foi encontrado.
     """
-    client = Client.query.get_or_404(client_id)
+    client = db.get_or_404(Client, client_id)
     return success_response("Cliente recuperado com sucesso.", client.to_dict())
 
 
@@ -199,7 +200,7 @@ def update_client(client_id):
     - 400 Bad Request: Erro de validação ou payload vazio.
     - 404 Not Found: Cliente não encontrado.
     """
-    client = Client.query.get_or_404(client_id)
+    client = db.get_or_404(Client, client_id)
     data = request.get_json(silent=True) or {}
 
     try:
@@ -222,7 +223,9 @@ def update_client(client_id):
 @auth_utils.privilege_required("CLIENT_CREATOR")
 def delete_client(client_id):
     """Deleta um cliente pelo ID."""
-    client = Client.query.get_or_404(client_id)
+    client = db.get_or_404(Client, client_id)
+    if client.sales.first() is not None:
+        raise ConflictError("Cliente possui vendas registradas e não pode ser excluído.")
     db.session.delete(client)
     db.session.commit()
     return success_response("Cliente deletado com sucesso")
@@ -237,7 +240,7 @@ def delete_client(client_id):
 @auth_utils.token_required
 def get_client_discounts(client_id):
     """Lista os descontos de um cliente específico."""
-    client = Client.query.get_or_404(client_id)
+    client = db.get_or_404(Client, client_id)
     return success_response("Descontos do cliente recuperados.", client.discounts or {})
 
 
@@ -246,12 +249,14 @@ def get_client_discounts(client_id):
 @auth_utils.privilege_required("CLIENT_CREATOR")
 def add_or_update_client_discount(client_id):
     """Adiciona ou atualiza um desconto (por categoria ou geral) para um cliente."""
-    client = Client.query.get_or_404(client_id)
-    data = request.get_json()
+    client = db.get_or_404(Client, client_id)
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        return error_response("O corpo da requisição deve ser um objeto JSON.", 400)
     category = data.get("category")
     percentage = data.get("percentage")
 
-    if not category or not isinstance(percentage, (int, float)):
+    if not isinstance(category, str) or not category.strip() or not isinstance(percentage, (int, float)):
         return error_response("Campos 'category' (string) e 'percentage' (número) são obrigatórios.", 400)
 
     if client.discounts is None:
@@ -272,7 +277,7 @@ def add_or_update_client_discount(client_id):
 @auth_utils.privilege_required("CLIENT_CREATOR")
 def remove_client_discount(client_id, category):
     """Remove um desconto de um cliente pela sua chave/categoria."""
-    client = Client.query.get_or_404(client_id)
+    client = db.get_or_404(Client, client_id)
     category_key = category.lower()
 
     if client.discounts is None or category_key not in client.discounts:

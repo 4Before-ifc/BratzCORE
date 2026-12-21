@@ -116,8 +116,21 @@ DEFAULT_PRIVILEGES = {
 
 # --- Funções de Validação de Perfis ---
 
+MAX_REGISTER_NUMBER_LENGTH = 50  # tamanho de Sell.id_caixa
+MAX_OPERATOR_NAME_LENGTH = 100  # tamanho de Sell.operator
 
-def validate_profile_for_caixa(profile: dict | None) -> tuple[dict, list[str]]:
+
+def _normalize_register_number(value) -> str | None:
+    """Aceita texto não vazio ou inteiro e devolve sempre texto; None se inválido."""
+    if isinstance(value, bool) or not isinstance(value, (str, int)):
+        return None
+    text = str(value).strip()
+    if not text or len(text) > MAX_REGISTER_NUMBER_LENGTH:
+        return None
+    return text
+
+
+def validate_profile_for_caixa(profile: dict | None, exclude_user_id: int | None = None) -> tuple[dict, list[str]]:
     """Valida e normaliza o perfil para contas do tipo CAIXA."""
     errors: list[str] = []
     if not isinstance(profile, dict):
@@ -128,17 +141,25 @@ def validate_profile_for_caixa(profile: dict | None) -> tuple[dict, list[str]]:
     fast_lane = profile.get("fast_lane", False)
     preferential = profile.get("preferential", False)
 
-    if not isinstance(register_number, int):
-        errors.append("profile.register_number deve ser um número inteiro.")
+    register_number = _normalize_register_number(register_number)
+    if register_number is None:
+        errors.append(
+            f"profile.register_number deve ser um texto não vazio (até {MAX_REGISTER_NUMBER_LENGTH} caracteres)."
+        )
     if not isinstance(operator_name, str) or not operator_name.strip():
         errors.append("profile.operator_name deve ser um texto não vazio.")
+    elif len(operator_name.strip()) > MAX_OPERATOR_NAME_LENGTH:
+        errors.append(f"profile.operator_name deve ter no máximo {MAX_OPERATOR_NAME_LENGTH} caracteres.")
     if not isinstance(fast_lane, bool):
         errors.append("profile.fast_lane deve ser um booleano (true/false).")
     if not isinstance(preferential, bool):
         errors.append("profile.preferential deve ser um booleano (true/false).")
 
-    if isinstance(register_number, int):
-        existing_user = User.query.filter(User.profile["register_number"].astext == str(register_number)).first()
+    if register_number is not None:
+        duplicate_query = User.query.filter(User.profile["register_number"].as_string() == register_number)
+        if exclude_user_id is not None:
+            duplicate_query = duplicate_query.filter(User.id != exclude_user_id)
+        existing_user = duplicate_query.first()
         if existing_user:
             errors.append(f"O número de registro '{register_number}' já está em uso.")
 

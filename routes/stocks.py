@@ -87,7 +87,7 @@ def list_stocks():
 @auth_utils.token_required
 def get_stock(stock_id):
     """Retorna os detalhes de um local de armazenamento específico."""
-    stock = Stock.query.get_or_404(stock_id)
+    stock = db.get_or_404(Stock, stock_id)
     return success_response("Local de armazenamento recuperado.", stock.to_dict())
 
 
@@ -96,7 +96,7 @@ def get_stock(stock_id):
 @auth_utils.privilege_required("STOCK_MODIFIER")
 def update_stock(stock_id):
     """Atualiza os dados de um local de armazenamento (nome, descrição)."""
-    stock = Stock.query.get_or_404(stock_id)
+    stock = db.get_or_404(Stock, stock_id)
     data = request.get_json(silent=True) or {}
     try:
         payload = StockUpdatePayload(**data)
@@ -126,7 +126,7 @@ def delete_stock(stock_id):
     Isso removerá a associação de todos os produtos com este local,
     mas não deletará os produtos em si.
     """
-    stock = Stock.query.get_or_404(stock_id)
+    stock = db.get_or_404(Stock, stock_id)
     # Remove as associações na tabela stock_item antes de deletar o estoque
     delete_stmt = db.delete(stock_item).where(stock_item.c.stock_id == stock_id)
     db.session.execute(delete_stmt)
@@ -150,9 +150,11 @@ def add_product_to_stock(stock_id, product_id):
 
     Payload: {"quantity": int (positivo)}
     """
-    stock = Stock.query.get_or_404(stock_id)
-    product = Product.query.get_or_404(product_id)
-    data = request.get_json()
+    stock = db.get_or_404(Stock, stock_id)
+    product = db.get_or_404(Product, product_id)
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        return error_response("O corpo da requisição deve ser um objeto JSON.", 400)
     quantity = data.get("quantity")
 
     if not isinstance(quantity, int) or quantity <= 0:
@@ -184,7 +186,7 @@ def add_product_to_stock(stock_id, product_id):
 @auth_utils.token_required
 def get_products_in_stock(stock_id):
     """Lista todos os produtos e suas quantidades em um estoque específico."""
-    stock = Stock.query.get_or_404(stock_id)
+    stock = db.get_or_404(Stock, stock_id)
 
     results = (
         db.session.query(Product, stock_item.c.quantity)
@@ -203,9 +205,11 @@ def get_products_in_stock(stock_id):
 @auth_utils.privilege_required("STOCK_MODIFIER")
 def set_product_quantity_in_stock(stock_id, product_id):
     """Define/sobrescreve a quantidade exata de um produto em um estoque."""
-    Stock.query.get_or_404(stock_id)
-    Product.query.get_or_404(product_id)
-    data = request.get_json()
+    db.get_or_404(Stock, stock_id)
+    db.get_or_404(Product, product_id)
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        return error_response("O corpo da requisição deve ser um objeto JSON.", 400)
     quantity = data.get("quantity")
 
     if not isinstance(quantity, int) or quantity < 0:
