@@ -16,20 +16,32 @@ ACCOUNT_SUPERVISOR = "SUPERVISOR"
 ACCOUNT_CUSTOM = "CUSTOM"
 
 SUPPORTED_ACCOUNT_TYPES = {
-    ACCOUNT_OWNER, 
-    ACCOUNT_FULL, 
+    ACCOUNT_OWNER,
+    ACCOUNT_FULL,
     ACCOUNT_CAIXA,
-    ACCOUNT_STORAGE, 
-    ACCOUNT_SUPERVISOR, 
-    ACCOUNT_CUSTOM
+    ACCOUNT_STORAGE,
+    ACCOUNT_SUPERVISOR,
+    ACCOUNT_CUSTOM,
 }
 
 # --- Conjunto de Chaves de Privilégio Válidas ---
 # Usado para validar contas do tipo CUSTOM.
 ALLOWED_PRIVILEGE_KEYS = {
-    "ALL", "ADMIN", "STAT_VIEWER", "ACCOUNT_CREATOR", "MICRO_ACCOUNT_CREATOR",
-    "CLIENT_CREATOR", "NF", "FINANCE", "STOCK_MODIFIER", "STORAGE_MODIFIER",
-    "UNDO", "REDO", "DOWN_STORAGE", "BINDING", "PANEL_MODIFIER"
+    "ALL",
+    "ADMIN",
+    "STAT_VIEWER",
+    "ACCOUNT_CREATOR",
+    "MICRO_ACCOUNT_CREATOR",
+    "CLIENT_CREATOR",
+    "NF",
+    "FINANCE",
+    "STOCK_MODIFIER",
+    "STORAGE_MODIFIER",
+    "UNDO",
+    "REDO",
+    "DOWN_STORAGE",
+    "BINDING",
+    "PANEL_MODIFIER",
 }
 
 # --- Dicionário de Privilégios Padrão ---
@@ -37,36 +49,73 @@ ALLOWED_PRIVILEGE_KEYS = {
 DEFAULT_PRIVILEGES = {
     ACCOUNT_OWNER: {"ALL": True},
     ACCOUNT_FULL: {
-        "ADMIN": True, "STAT_VIEWER": False, "ACCOUNT_CREATOR": False,
-        "MICRO_ACCOUNT_CREATOR": True, "CLIENT_CREATOR": True, "NF": True,
-        "FINANCE": False, "STOCK_MODIFIER": True, "STORAGE_MODIFIER": True,
-        "UNDO": True, "REDO": True, "DOWN_STORAGE": False,
-        "BINDING": False, "PANEL_MODIFIER": False,
+        "ADMIN": True,
+        "STAT_VIEWER": False,
+        "ACCOUNT_CREATOR": False,
+        "MICRO_ACCOUNT_CREATOR": True,
+        "CLIENT_CREATOR": True,
+        "NF": True,
+        "FINANCE": False,
+        "STOCK_MODIFIER": True,
+        "STORAGE_MODIFIER": True,
+        "UNDO": True,
+        "REDO": True,
+        "DOWN_STORAGE": False,
+        "BINDING": False,
+        "PANEL_MODIFIER": False,
     },
     ACCOUNT_CAIXA: {
-        "ADMIN": False, "STAT_VIEWER": False, "ACCOUNT_CREATOR": False,
-        "MICRO_ACCOUNT_CREATOR": False, "CLIENT_CREATOR": True, "NF": True,
-        "FINANCE": False, "STOCK_MODIFIER": False, "STORAGE_MODIFIER": False,
-        "UNDO": False, "REDO": False, "DOWN_STORAGE": True,
-        "BINDING": True, "PANEL_MODIFIER": False,
+        "ADMIN": False,
+        "STAT_VIEWER": False,
+        "ACCOUNT_CREATOR": False,
+        "MICRO_ACCOUNT_CREATOR": False,
+        "CLIENT_CREATOR": True,
+        "NF": True,
+        "FINANCE": False,
+        "STOCK_MODIFIER": False,
+        "STORAGE_MODIFIER": False,
+        "UNDO": False,
+        "REDO": False,
+        "DOWN_STORAGE": True,
+        "BINDING": True,
+        "PANEL_MODIFIER": False,
     },
     ACCOUNT_STORAGE: {
-        "ADMIN": False, "STAT_VIEWER": False, "ACCOUNT_CREATOR": False,
-        "MICRO_ACCOUNT_CREATOR": False, "CLIENT_CREATOR": False, "NF": False,
-        "FINANCE": False, "STOCK_MODIFIER": False, "STORAGE_MODIFIER": True,
-        "UNDO": True, "REDO": True, "DOWN_STORAGE": True,
-        "BINDING": True, "PANEL_MODIFIER": False,
+        "ADMIN": False,
+        "STAT_VIEWER": False,
+        "ACCOUNT_CREATOR": False,
+        "MICRO_ACCOUNT_CREATOR": False,
+        "CLIENT_CREATOR": False,
+        "NF": False,
+        "FINANCE": False,
+        "STOCK_MODIFIER": False,
+        "STORAGE_MODIFIER": True,
+        "UNDO": True,
+        "REDO": True,
+        "DOWN_STORAGE": True,
+        "BINDING": True,
+        "PANEL_MODIFIER": False,
     },
     ACCOUNT_SUPERVISOR: {
-        "ADMIN": False, "STAT_VIEWER": False, "ACCOUNT_CREATOR": False,
-        "MICRO_ACCOUNT_CREATOR": True, "CLIENT_CREATOR": True, "NF": False,
-        "FINANCE": False, "STOCK_MODIFIER": False, "STORAGE_MODIFIER": False,
-        "UNDO": True, "REDO": True, "DOWN_STORAGE": False,
-        "BINDING": False, "PANEL_MODIFIER": False,
+        "ADMIN": False,
+        "STAT_VIEWER": False,
+        "ACCOUNT_CREATOR": False,
+        "MICRO_ACCOUNT_CREATOR": True,
+        "CLIENT_CREATOR": True,
+        "NF": False,
+        "FINANCE": False,
+        "STOCK_MODIFIER": False,
+        "STORAGE_MODIFIER": False,
+        "UNDO": True,
+        "REDO": True,
+        "DOWN_STORAGE": False,
+        "BINDING": False,
+        "PANEL_MODIFIER": False,
     },
 }
 
 # --- Funções de Validação de Perfis ---
+
 
 def validate_profile_for_caixa(profile: dict | None) -> tuple[dict, list[str]]:
     """Valida e normaliza o perfil para contas do tipo CAIXA."""
@@ -89,7 +138,7 @@ def validate_profile_for_caixa(profile: dict | None) -> tuple[dict, list[str]]:
         errors.append("profile.preferential deve ser um booleano (true/false).")
 
     if isinstance(register_number, int):
-        existing_user = User.query.filter(User.profile['register_number'].astext == str(register_number)).first()
+        existing_user = User.query.filter(User.profile["register_number"].astext == str(register_number)).first()
         if existing_user:
             errors.append(f"O número de registro '{register_number}' já está em uso.")
 
@@ -174,6 +223,7 @@ def validate_profile_for_supervisor(profile: dict | None) -> tuple[dict, list[st
     }
     return normalized, []
 
+
 def validate_and_build_privileges(payload_privs: dict | None) -> tuple[dict, list[str]]:
     """Valida o dicionário de privilégios para contas do tipo CUSTOM."""
     errors: list[str] = []
@@ -181,7 +231,7 @@ def validate_and_build_privileges(payload_privs: dict | None) -> tuple[dict, lis
         return {}, ["O campo 'privileges' deve ser um objeto (dicionário)."]
 
     result = {key: False for key in ALLOWED_PRIVILEGE_KEYS}
-    
+
     for key, value in payload_privs.items():
         key_up = str(key).strip().upper()
         if key_up not in ALLOWED_PRIVILEGE_KEYS:
@@ -191,12 +241,12 @@ def validate_and_build_privileges(payload_privs: dict | None) -> tuple[dict, lis
             errors.append(f"O valor para o privilégio '{key}' deve ser um booleano (true/false).")
             continue
         result[key_up] = value
-        
+
     # Lógica especial para 'ALL' e 'ADMIN'
     if result.get("ALL"):
         result = {key: True for key in ALLOWED_PRIVILEGE_KEYS}
     elif result.get("ADMIN"):
         for key in result:
-            result[key] = True # Exemplo: admin ativa tudo, personalize se necessário
+            result[key] = True  # Exemplo: admin ativa tudo, personalize se necessário
 
     return result, errors

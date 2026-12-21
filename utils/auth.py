@@ -13,8 +13,10 @@ A ordem de aplicação dos decoradores em uma rota é importante:
 """
 
 from functools import wraps
-from flask import request, g
 from typing import Callable
+
+from flask import g, request
+
 from models.user import User
 from utils.jwt_manager import decode_token
 from utils.responses import error_response
@@ -34,6 +36,7 @@ def token_required(f: Callable) -> Callable:
         - 401 Unauthorized: Se o token estiver ausente, mal formatado, inválido,
           expirado, ou se o usuário não for encontrado.
     """
+
     @wraps(f)
     def decorated(*args, **kwargs):
         auth_header = request.headers.get("Authorization")
@@ -57,6 +60,7 @@ def token_required(f: Callable) -> Callable:
         # Anexa o objeto do usuário à requisição atual para uso posterior
         g.current_user = user
         return f(*args, **kwargs)
+
     return decorated
 
 
@@ -75,6 +79,7 @@ def admin_required(f: Callable) -> Callable:
     def rota_de_admin():
         ...
     """
+
     @wraps(f)
     def decorated(*args, **kwargs):
         # Confia que `token_required` já foi executado e `g.current_user` existe
@@ -84,15 +89,16 @@ def admin_required(f: Callable) -> Callable:
             return error_response("Autenticação necessária.", 401)
 
         if not isinstance(user.privileges, dict):
-             return error_response("Formato de privilégios inválido para o usuário.", 403)
-             
+            return error_response("Formato de privilégios inválido para o usuário.", 403)
+
         has_admin_privilege = user.privileges.get("ADMIN", False)
         has_all_privilege = user.privileges.get("ALL", False)
-        
+
         if not (has_admin_privilege or has_all_privilege):
             return error_response("Acesso negado. Privilégios de administrador necessários.", 403)
 
         return f(*args, **kwargs)
+
     return decorated
 
 
@@ -107,7 +113,7 @@ def privilege_required(privilege_key: str) -> Callable:
 
     Args:
         privilege_key (str): A chave do privilégio a ser verificada (ex: "CLIENT_CREATOR").
-    
+
     Exemplo de uso:
     @minha_rota.route('/clients')
     @privilege_required("CLIENT_CREATOR")
@@ -115,13 +121,14 @@ def privilege_required(privilege_key: str) -> Callable:
     def criar_cliente():
         ...
     """
+
     def decorator(f: Callable) -> Callable:
         @wraps(f)
         def decorated_function(*args, **kwargs):
             user = getattr(g, "current_user", None)
             if not user:
                 return error_response("Autenticação necessária.", 401)
-            
+
             if not isinstance(user.privileges, dict):
                 return error_response("Formato de privilégios inválido para o usuário.", 403)
 
@@ -132,7 +139,9 @@ def privilege_required(privilege_key: str) -> Callable:
                 return error_response(f"Acesso negado. Requer privilégio: '{privilege_key}'", 403)
 
             return f(*args, **kwargs)
+
         return decorated_function
+
     return decorator
 
 

@@ -4,13 +4,15 @@ Blueprint para Gerenciamento de Fornecedores
 Este módulo contém todas as rotas da API para o CRUD de fornecedores.
 """
 
-from flask import Blueprint, request
-from models.supplier import Supplier, db
-from models.product import Product
-from utils.responses import success_response, error_response
-import utils.auth as auth_utils
-from pydantic import BaseModel, EmailStr, Field, ValidationError
 from typing import Optional
+
+from flask import Blueprint, request
+from pydantic import BaseModel, EmailStr, Field, ValidationError
+
+import utils.auth as auth_utils
+from models.product import Product
+from models.supplier import Supplier, db
+from utils.responses import error_response, success_response
 
 suppliers_bp = Blueprint("suppliers", __name__)
 
@@ -26,6 +28,7 @@ class SupplierPayload(BaseModel):
 
 
 # --- Rotas CRUD ---
+
 
 @suppliers_bp.route("/suppliers", methods=["POST"])
 @auth_utils.token_required
@@ -46,6 +49,7 @@ def create_supplier():
     db.session.commit()
     return success_response("Fornecedor criado com sucesso.", new_supplier.to_dict(), 201)
 
+
 @suppliers_bp.route("/suppliers", methods=["GET"])
 @auth_utils.token_required
 def list_suppliers():
@@ -53,12 +57,14 @@ def list_suppliers():
     suppliers = [s.to_dict() for s in Supplier.query.order_by(Supplier.name.asc()).all()]
     return success_response("Fornecedores recuperados com sucesso.", {"suppliers": suppliers})
 
+
 @suppliers_bp.route("/suppliers/<int:supplier_id>", methods=["GET"])
 @auth_utils.token_required
 def get_supplier(supplier_id):
     """Retorna um fornecedor específico."""
     supplier = Supplier.query.get_or_404(supplier_id)
     return success_response("Fornecedor recuperado com sucesso.", supplier.to_dict())
+
 
 @suppliers_bp.route("/suppliers/<int:supplier_id>", methods=["PUT"])
 @auth_utils.token_required
@@ -74,9 +80,10 @@ def update_supplier(supplier_id):
 
     for key, value in payload.model_dump(exclude_unset=True).items():
         setattr(supplier, key, value)
-    
+
     db.session.commit()
     return success_response("Fornecedor atualizado com sucesso.", supplier.to_dict())
+
 
 @suppliers_bp.route("/suppliers/<int:supplier_id>", methods=["DELETE"])
 @auth_utils.token_required
@@ -84,13 +91,14 @@ def update_supplier(supplier_id):
 def delete_supplier(supplier_id):
     """Deleta um fornecedor."""
     supplier = Supplier.query.get_or_404(supplier_id)
-    
+
     # Regra de negócio: antes de deletar, desvincula os produtos
     Product.query.filter_by(supplier_id=supplier_id).update({"supplier_id": None})
-    
+
     db.session.delete(supplier)
     db.session.commit()
     return success_response("Fornecedor deletado com sucesso.")
+
 
 @suppliers_bp.route("/suppliers/<int:supplier_id>/products", methods=["GET"])
 @auth_utils.token_required

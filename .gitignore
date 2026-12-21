@@ -22,3 +22,8 @@ instance/
 .env
 .DS_Store
 *.bak
+
+# Ferramentas
+.pytest_cache/
+.ruff_cache/
+.superpowers/

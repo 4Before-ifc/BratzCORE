@@ -14,29 +14,37 @@ A função `create_app` é responsável por:
 5. Anexar os manipuladores de erro centralizados.
 """
 
+import os
+
 from flask import Flask
 from flask_cors import CORS
+
 from config import Config
-from utils.extensions import db, migrate
+from routes import accounts_bp, auth_bp, clients_bp, finances_bp, products_bp, stocks_bp, suppliers_bp
 from utils.error_handling import register_error_handlers
-from routes import (
-    accounts_bp, products_bp, clients_bp, 
-    finances_bp, auth_bp, stocks_bp, suppliers_bp
-)
+from utils.extensions import db, migrate
 
 # Uma lista centralizada de todos os blueprints da aplicação.
 # Facilita o registro em massa e a organização.
-ALL_BLUEPRINTS = [
-    accounts_bp,
-    products_bp,
-    clients_bp,
-    finances_bp,
-    auth_bp,
-    stocks_bp,
-    suppliers_bp
-]
+ALL_BLUEPRINTS = [accounts_bp, products_bp, clients_bp, finances_bp, auth_bp, stocks_bp, suppliers_bp]
 
-def create_app() -> Flask:
+REQUIRED_SETTINGS = {
+    "SECRET_KEY": "SECRET_KEY",
+    "JWT_SECRET_KEY": "JWT_SECRET_KEY",
+    "SQLALCHEMY_DATABASE_URI": "DATABASE_URL",
+}
+
+
+def _check_required_settings(app: Flask) -> None:
+    """Recusa subir sem os segredos e o banco, exceto no modo de teste."""
+    if app.config.get("TESTING"):
+        return
+    missing = [env for key, env in REQUIRED_SETTINGS.items() if not app.config.get(key)]
+    if missing:
+        raise RuntimeError(f"Variáveis de ambiente obrigatórias ausentes: {', '.join(missing)}")
+
+
+def create_app(config_class: type = Config) -> Flask:
     """
     Cria e configura uma instância da aplicação Flask.
 
@@ -44,14 +52,21 @@ def create_app() -> Flask:
     a aplicação dinamicamente, facilitando testes e diferentes configurações
     de implantação.
 
+    Args:
+        config_class: a classe de configuração (padrão `Config`; os testes usam `TestConfig`).
+
     Returns:
         Flask: A instância da aplicação Flask configurada e pronta para rodar.
+
+    Raises:
+        RuntimeError: se faltar alguma variável de ambiente obrigatória fora do modo de teste.
     """
     # Cria a instância principal da aplicação
     app = Flask(__name__)
-    
-    # Carrega as configurações a partir da classe Config definida em config.py
-    app.config.from_object(Config)
+
+    # Carrega as configurações a partir da classe recebida (Config por padrão)
+    app.config.from_object(config_class)
+    _check_required_settings(app)
 
     # Inicializa as extensões, vinculando-as à instância da aplicação
     db.init_app(app)
@@ -73,9 +88,10 @@ def create_app() -> Flask:
 
     return app
 
+
 # Este bloco só é executado quando o script é chamado diretamente (ex: `python app.py`)
 # Não é executado quando a aplicação é servida por um servidor de produção como Gunicorn.
 if __name__ == "__main__":
     app = create_app()
-    # Inicia o servidor de desenvolvimento do Flask com o modo de depuração ativado
-    app.run(debug=True)
+    # Inicia o servidor de desenvolvimento; o modo de depuração só liga com FLASK_DEBUG=1
+    app.run(debug=os.getenv("FLASK_DEBUG") == "1")

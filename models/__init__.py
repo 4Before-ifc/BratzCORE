@@ -1,8 +1,8 @@
 from .client import Client
-from .finances import Sell, ItemSold
+from .finances import ItemSold, Sell
 from .product import Product
 from .stock import Stock
-from .user import User
 from .supplier import Supplier
+from .user import User
 
 __all__ = ["User", "Product", "Stock", "Client", "Sell", "ItemSold", "Supplier"]
